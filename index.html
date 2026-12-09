@@ -285,18 +285,19 @@ body.deco .toast{bottom:150px}
   .cell:hover .memo{transform:rotate(calc(var(--rot,0deg) * .45))}
   .memo .txt{font-size:17px;padding:22px 14px 0 15px;-webkit-line-clamp:5}
   .memo .ref{padding:6px 14px 0}
-  .book{grid-template-columns:1fr;grid-template-rows:auto auto auto;overflow:auto}
+  /* 휴대폰: 쪽을 위에서 아래로 쌓고, 글 길이만큼 늘어나 스크롤 (겹치지 않게) */
+  .book{display:flex;flex-direction:column;overflow-y:auto;overscroll-behavior:contain}
   .book::after{display:none}
   .overlay{padding:0;align-items:stretch}
   .book{width:100%;max-height:none;height:100%;border-radius:0}
-  .pg{overflow:visible;padding:26px 20px 8px}
+  .pg{flex:none;min-height:auto;overflow:visible;padding:26px 20px 8px}
   .pg.left,.pg.right{padding-left:20px;padding-right:20px}
   .bigmemo{width:92%}
   .kraftbg{width:calc(100% - 36px)}
   .chip input,.lined textarea,.bigmemo textarea.say,.pray textarea{font-size:16px}
   .lined textarea{font-size:18px}
   .bigmemo textarea.say{font-size:21px}
-  .bar{padding:8px 16px 22px;position:sticky;bottom:0;background:linear-gradient(transparent,var(--book) 30%)}
+  .bar{flex:none;margin-top:auto;padding:14px 16px 28px;position:static;background:none}
   .bar .hint{display:none}
   .stk-p{--sz:52px}
   .tray{padding:8px 10px 10px}
