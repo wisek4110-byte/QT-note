@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QT Calendar</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/gaegu@5/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/gaegu@5/700.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/caveat@5/600.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-kr@5/300.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-kr@5/500.css">
+<style>
+:root{
+  --page:#FFFEFB; --ink:#3F4336; --soft:#7E806C; --muted:#A3A08F; --line:#D3CFC3; --hair:#EEEBE3;
+  --sage:#C3CCAA; --sage2:#CDD3C2; --olive:#6E7350; --kraft:#E6DDCC; --ivory:#F4F0E6; --ivory2:#F1EDE4;
+  --sun:#A8735F;
+  --hand:'Gaegu',cursive; --script:'Caveat',cursive; --sans:'Noto Sans KR',system-ui,sans-serif;
+  --noise:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .32 0 0 0 0 .3 0 0 0 0 .22 0 0 0 .5 -.18'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--page);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit}
+#app{padding:16px 22px 18px;max-width:1400px;margin:0 auto}
+
+/* ---------- header ---------- */
+.top{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.month{position:relative;padding:2px 10px 0 4px}
+.month h1{margin:0;font:600 42px/1 var(--script);letter-spacing:.5px;position:relative;z-index:1;display:flex;align-items:baseline;gap:10px}
+.month h1 small{font:300 14px var(--sans);color:var(--soft);letter-spacing:.08em}
+.month .tape{position:absolute;left:-6px;top:20px;width:130px;height:20px;z-index:0;transform:rotate(-3deg);opacity:.75}
+.ctrl{display:flex;align-items:center;gap:6px}
+.icon-btn{width:32px;height:32px;border-radius:50%;border:1px solid var(--line);background:#fff;cursor:pointer;font-size:16px;line-height:1;color:var(--soft)}
+.icon-btn:hover{border-color:var(--olive);color:var(--olive)}
+.btn{border:1px solid var(--line);background:#FFFDF8;color:var(--ink);padding:7px 14px;border-radius:999px;cursor:pointer;font:500 12.5px var(--sans);letter-spacing:.02em;white-space:nowrap;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+.btn:hover{border-color:var(--olive)}
+.btn.primary{background:var(--olive);border-color:var(--olive);color:#F6F3EA}
+.btn.primary:hover{background:#5E6343}
+.btn[disabled]{opacity:.55;cursor:default}
+.status{font:300 12px var(--sans);color:var(--muted);min-height:16px;margin-right:6px}
+
+/* ---------- 2-week calendar (image 4 feel) ---------- */
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-bottom:1px solid #55574C;padding:4px 0 10px}
+.week div{text-align:center;font:300 15px var(--sans);letter-spacing:.1em;color:#4E5046}
+.week div:first-child{color:var(--sun)}
+.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-bottom:1px solid #55574C}
+.cell{position:relative;display:flex;flex-direction:column;min-width:0;height:clamp(220px,calc((100vh - 128px) / 2),460px);padding:16px 12px 20px 12px;cursor:pointer;border-radius:4px}
+.cell:hover{background:rgba(195,204,170,.09)}
+.cell.today{background:rgba(195,204,170,.14)}
+.head{display:flex;align-items:flex-start;justify-content:space-between;gap:6px}
+.num{font:300 25px/1 var(--sans);color:#45463E}
+.mon{font:500 11px var(--sans);color:var(--soft);margin-left:5px;letter-spacing:.04em;vertical-align:4px}
+.dow{display:none}
+.cell.sun .num{color:var(--sun)}
+.cell.today .num{display:inline-grid;place-items:center;width:34px;height:34px;margin:-5px 0 0 -6px;border-radius:50%;background:var(--olive);color:#F6F3EA;font-weight:400;font-size:17px}
+.psg{font:300 11px/1.3 var(--sans);color:var(--soft);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;padding-top:3px}
+.psg-m{display:none}
+.body{flex:1;display:flex;flex-direction:column;min-height:0;margin-top:14px}
+.add{margin-top:auto;font:400 12px var(--sans);color:var(--muted);opacity:0;transition:opacity .15s}
+.cell:hover .add{opacity:1}
+
+/* ---------- memo paper (image 1 feel) ---------- */
+.memo{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;margin:4px 1px 0;padding-bottom:10px;transform:rotate(var(--rot,0deg));filter:drop-shadow(0 1.5px 1.5px rgba(58,59,44,.16)) drop-shadow(0 5px 7px rgba(58,59,44,.10));transition:transform .2s}
+.cell:hover .memo{transform:rotate(var(--rot,0deg)) translateY(-2px)}
+.memo .paper{position:absolute;inset:0;background-color:var(--bg);background-image:var(--noise),var(--grid,none);background-size:180px 180px,14px 14px,14px 14px}
+.memo .txt{position:relative;flex:none;padding:22px 12px 0 13px;font:400 clamp(14px,1.5vw,19px)/1.38 var(--hand);color:var(--tc,var(--ink));display:-webkit-box;-webkit-line-clamp:var(--clamp,7);-webkit-box-orient:vertical;overflow:hidden;word-break:keep-all;overflow-wrap:anywhere}
+.memo .ref{position:relative;flex:none;margin-top:auto;padding:4px 12px 0;text-align:right;font:700 13px/1.2 var(--hand);color:var(--tc,var(--soft));opacity:.72;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.memo .tape{position:absolute;top:-9px;left:50%;width:50%;height:18px;transform:translateX(-50%) rotate(var(--trot,-2deg));z-index:2}
+.memo .tape2{display:none}
+.memo.back{position:absolute;left:7px;right:-5px;top:6px;bottom:-6px;margin:0;opacity:.85;z-index:0}
+.stack{position:relative;flex:0 1 auto;aspect-ratio:4/5;display:flex;flex-direction:column;min-height:0}
+.stack .memo:not(.back){z-index:1}
+.more{position:absolute;right:-2px;bottom:-8px;z-index:3;font:500 10px var(--sans);background:#fff;border:1px solid var(--line);border-radius:999px;padding:1px 6px;color:var(--soft)}
+/* paper variants */
+.v-kraft{--bg:var(--kraft)}
+.v-kraft .paper{clip-path:var(--torn)}
+.v-sagegrid{--bg:var(--sage2);--grid:linear-gradient(90deg,rgba(130,140,115,.22) 1px,transparent 1px),linear-gradient(rgba(130,140,115,.22) 1px,transparent 1px)}
+.v-sagegrid .paper::after{content:"";position:absolute;left:6px;top:8px;bottom:8px;width:8px;background:radial-gradient(circle,var(--page) 2.7px,transparent 3.1px) 0 0/8px 16px repeat-y}
+.v-sagegrid .txt,.v-sagegrid .ref{padding-left:20px}
+.v-sage{--bg:var(--sage)}
+.v-ivory{--bg:var(--ivory)}
+.v-olive{--bg:var(--olive);--tc:#F1EEE3}
+.v-olive .paper{clip-path:polygon(9px 0,calc(100% - 9px) 0,100% 9px,100% calc(100% - 9px),calc(100% - 9px) 100%,9px 100%,0 calc(100% - 9px),0 9px)}
+.v-olive .tape{left:auto;right:-12px;top:-2px;width:46px;height:16px;transform:rotate(40deg)}
+.v-olive .tape2{display:block;position:absolute;left:-12px;bottom:6px;width:46px;height:16px;transform:rotate(40deg);z-index:2}
+.v-ivorygrid{--bg:var(--ivory2);--grid:linear-gradient(90deg,rgba(190,182,160,.35) 1px,transparent 1px),linear-gradient(rgba(190,182,160,.35) 1px,transparent 1px)}
+/* washi tapes (image 2 feel) */
+.t-cream{background:rgba(236,228,206,.92)}
+.t-sage{background:rgba(176,190,156,.92)}
+.t-gingham{background-color:#EDE8DA;background-image:linear-gradient(90deg,rgba(158,174,140,.55) 50%,transparent 50%),linear-gradient(rgba(158,174,140,.55) 50%,transparent 50%);background-size:8px 8px}
+.t-check{background:conic-gradient(#7D8459 25%,#E7E2CF 0 50%,#7D8459 0 75%,#E7E2CF 0) 0 0/10px 10px}
+.t-stripe{background:repeating-linear-gradient(45deg,#A9B79A 0 4px,#E9E5D4 4px 9px)}
+.t-dots{background:radial-gradient(#EEEAD9 1.3px,transparent 1.7px) 0 0/7px 7px,#9EAE93}
+.t-wave{background:radial-gradient(circle at 50% 0,transparent 3px,#ECE8D8 3.4px 4.6px,transparent 5px) 0 2px/10px 7px,#A8B79D}
+.tape,.tape2,.tape-deco{clip-path:polygon(0 0,100% 0,97% 25%,100% 50%,97% 75%,100% 100%,0 100%,3% 75%,0 50%,3% 25%);box-shadow:0 1px 1px rgba(0,0,0,.06)}
+
+/* ---------- loading / messages ---------- */
+.grid.loading .cell{opacity:.45;pointer-events:none}
+.notice{margin:8px 0 10px;padding:10px 14px;border-radius:8px;background:#F6F1E6;border:1px dashed #D9CDB5;font:400 13px/1.5 var(--sans);color:#6B5F48}
+.notice button{margin-left:8px}
+.toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,20px);background:#4E5440;color:#F6F3EA;padding:9px 16px;border-radius:999px;font:500 13px var(--sans);opacity:0;transition:all .25s;z-index:50;pointer-events:none}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+@keyframes stick{0%{transform:rotate(var(--rot)) translateY(-14px) scale(1.08);opacity:0}70%{transform:rotate(var(--rot)) translateY(2px) scale(.99);opacity:1}100%{transform:rotate(var(--rot))}}
+.memo.new{animation:stick .55s ease-out}
+
+/* ---------- open journal (image 3 feel) ---------- */
+.overlay{position:fixed;inset:0;background:rgba(52,54,42,.38);display:flex;align-items:center;justify-content:center;padding:14px;z-index:20;backdrop-filter:blur(1.5px)}
+.overlay[hidden]{display:none}
+.book{position:relative;width:min(940px,100%);max-height:calc(100vh - 28px);display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr auto;background:#F8F4EB;background-image:var(--noise);border-radius:6px 6px 8px 8px;box-shadow:0 2px 0 #E7E1D3,0 4px 0 #DDD6C6,0 22px 48px rgba(40,40,30,.32)}
+.book::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:46px;transform:translateX(-50%);pointer-events:none;background:linear-gradient(90deg,transparent,rgba(60,55,40,.06) 40%,rgba(60,55,40,.16) 50%,rgba(60,55,40,.06) 60%,transparent)}
+.close{position:absolute;right:10px;top:8px;z-index:5;border:none;background:none;font-size:22px;color:var(--soft);cursor:pointer;line-height:1}
+.pg{position:relative;padding:30px 32px 16px;overflow:auto;min-height:0}
+.pg.left{padding-right:40px}
+.pg.right{padding-left:40px}
+.kraftbg{position:absolute;left:18px;top:16px;width:58%;height:118px;background:var(--kraft);background-image:var(--noise);opacity:.75;clip-path:var(--tornwide);z-index:0}
+.pg h2{position:relative;z-index:1;margin:4px 0 2px 6px;font:600 34px/1.05 var(--script);color:var(--ink)}
+.meta{position:relative;z-index:1;margin:0 0 4px 8px;font:300 12.5px var(--sans);color:var(--soft);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;font:500 12.5px var(--sans);color:var(--ink);background:rgba(255,255,255,.65);border:1px solid #DCD6C8;border-radius:999px;padding:3px 10px}
+.chip input{border:none;background:transparent;font:inherit;color:inherit;width:9.5em;outline:none;padding:0}
+.tabs{position:relative;z-index:1;display:flex;gap:6px;margin:0 0 6px 8px;flex-wrap:wrap}
+.tabs button{border:none;cursor:pointer;padding:3px 10px;font:500 11.5px var(--sans);color:var(--ink);opacity:.55}
+.tabs button.on{opacity:1}
+.bigmemo{position:relative;z-index:1;width:86%;margin:22px auto 10px;transform:rotate(-1.6deg);filter:drop-shadow(0 2px 2px rgba(58,59,44,.16)) drop-shadow(0 8px 12px rgba(58,59,44,.10))}
+.bigmemo .paper{position:absolute;inset:0;background-color:var(--bg);background-image:var(--noise),var(--grid,none);background-size:180px 180px,18px 18px,18px 18px}
+.bigmemo .tape{position:absolute;top:-11px;left:50%;width:42%;height:22px;transform:translateX(-50%) rotate(-3deg);z-index:2}
+.bigmemo .tape2{display:none}
+.bigmemo.v-olive .tape{left:auto;right:-16px;top:-4px;width:64px;transform:rotate(40deg)}
+.bigmemo.v-olive .tape2{display:block;position:absolute;left:-16px;bottom:-4px;width:64px;height:20px;transform:rotate(40deg);z-index:2}
+.bigmemo.v-sagegrid .paper::after{left:8px;width:10px;background:radial-gradient(circle,#F8F4EB 3.2px,transparent 3.8px) 0 0/10px 18px repeat-y}
+.bigmemo .say{position:relative;z-index:1;min-height:150px;padding:30px 22px 22px 24px;font:400 23px/1.38 var(--hand);color:var(--tc,var(--ink));white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere}
+.bigmemo.v-sagegrid .say{padding-left:30px}
+.bigmemo textarea.say{display:block;width:100%;border:none;background:transparent;resize:none;outline:none}
+.bigmemo textarea.say::placeholder{color:currentColor;opacity:.45}
+.ref{position:relative;z-index:1;text-align:right;margin:-2px 12% 0 0;font:700 17px var(--hand);color:var(--soft)}
+.sprig{position:absolute;left:10px;bottom:6px;width:42px;opacity:.85;z-index:0;pointer-events:none}
+.label{display:inline-block;position:relative;isolation:isolate;z-index:1;margin:2px 0 8px;padding:5px 22px 3px;font:600 24px/1 var(--script);color:var(--ink)}
+.label .tape-deco{position:absolute;inset:0;z-index:-1;transform:rotate(-1.5deg)}
+.label small{font:700 13px var(--hand);color:var(--soft);margin-left:6px}
+.lined{position:relative;font:400 18px/32px var(--hand);color:var(--ink);background-image:repeating-linear-gradient(transparent 0 31px,#E2DDD0 31px 32px);background-position:0 0;min-height:256px;padding:0 4px;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere}
+.lined p{margin:0}
+.lined .q{color:#5C6A4A;padding-left:10px;border-left:3px solid var(--sage)}
+.lined .h{font-weight:700}
+.lined .empty{color:var(--muted)}
+.lined textarea{display:block;width:100%;min-height:256px;border:none;outline:none;resize:vertical;background:transparent;font:inherit;line-height:32px;color:inherit;padding:0}
+.lined textarea::placeholder{color:var(--muted)}
+.addbox{margin-top:12px}
+.addbox .lined{min-height:128px}
+.addbox textarea{min-height:128px}
+.bar{grid-column:1/-1;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:10px 26px 18px;flex-wrap:wrap;position:relative;z-index:2}
+.bar .hint{margin-right:auto;font:300 12px var(--sans);color:var(--soft)}
+
+@media (max-width:640px){
+  #app{padding:10px 12px 16px}
+  .top{align-items:center;margin-bottom:6px}
+  .month h1{font-size:34px}
+  .month h1 small{font-size:12px}
+  .ctrl{width:100%;justify-content:flex-end}
+  .ctrl .status{margin-right:auto}
+  .week{display:none}
+  .grid{display:block;border-top:1px solid #55574C;border-bottom:1px solid #55574C}
+  .cell{display:grid;grid-template-columns:50px minmax(0,1fr);column-gap:12px;height:auto;min-height:0;padding:14px 6px 16px 2px;border-bottom:1px solid var(--hair);border-radius:0}
+  .grid .cell:last-child{border-bottom:none}
+  .cell.today{background:rgba(195,204,170,.18);border-radius:10px}
+  .cell:hover{background:transparent}
+  .cell.today:hover{background:rgba(195,204,170,.18)}
+  .head{flex-direction:column;align-items:center;justify-content:flex-start;gap:3px;padding-top:2px}
+  .head .psg{display:none}
+  .num{font-size:24px;text-align:center}
+  .mon{display:block;margin:2px 0 0;vertical-align:0;text-align:center}
+  .dow{display:block;font:400 10.5px var(--sans);letter-spacing:.12em;color:var(--soft)}
+  .cell.sun .dow{color:var(--sun)}
+  .cell.today .num{margin:0;width:34px;height:34px}
+  .body{margin-top:0}
+  .psg-m{display:block;font:400 12.5px var(--sans);color:var(--soft);margin:3px 0 10px}
+  .add{opacity:1;margin-top:0;font:500 12.5px var(--sans);color:var(--olive)}
+  .stack{flex:none;aspect-ratio:auto}
+  .memo{flex:none;min-height:104px;margin:6px 6px 0 2px;transform:rotate(calc(var(--rot,0deg) * .45))}
+  .cell:hover .memo{transform:rotate(calc(var(--rot,0deg) * .45))}
+  .memo .txt{font-size:17px;padding:22px 14px 0 15px;-webkit-line-clamp:5}
+  .memo .ref{padding:6px 14px 0}
+  .book{grid-template-columns:1fr;grid-template-rows:auto auto auto;overflow:auto}
+  .book::after{display:none}
+  .overlay{padding:0;align-items:stretch}
+  .book{width:100%;max-height:none;height:100%;border-radius:0}
+  .pg{overflow:visible;padding:26px 20px 8px}
+  .pg.left,.pg.right{padding-left:20px;padding-right:20px}
+  .bigmemo{width:92%}
+  .chip input,.lined textarea,.bigmemo textarea.say{font-size:16px}
+  .lined textarea{font-size:18px}
+  .bigmemo textarea.say{font-size:21px}
+  .bar{padding:8px 16px 22px;position:sticky;bottom:0;background:linear-gradient(rgba(248,244,235,0),#F8F4EB 30%)}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <div class="month">
+      <span class="tape tape-deco t-gingham"></span>
+      <h1><span id="mName">December</span><small id="yName"></small></h1>
+    </div>
+    <div class="ctrl">
+      <span class="status" id="status"></span>
+      <button class="icon-btn" id="prev" aria-label="이전 2주">‹</button>
+      <button class="btn" id="goToday">오늘</button>
+      <button class="icon-btn" id="next" aria-label="다음 2주">›</button>
+      <button class="btn primary" id="writeToday">✎ 오늘 묵상</button>
+    </div>
+  </header>
+  <div id="notice"></div>
+  <div class="week"><div>SUN</div><div>MON</div><div>TUE</div><div>WED</div><div>THU</div><div>FRI</div><div>SAT</div></div>
+  <div class="grid" id="grid"></div>
+</div>
+
+<div class="overlay" id="overlay" hidden>
+  <div class="book" id="book" role="dialog" aria-modal="true"></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="config.js"></script>
+<script src="demo.js"></script>
+<script>
+(function(){
+'use strict';
+var params = new URLSearchParams(location.search);
+var KEY = params.get('k') || '';
+var API = params.get('api') || (window.QT_CONFIG && window.QT_CONFIG.api) || '';
+var MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+var DOW = ['일','월','화','수','목','금','토'];
+var DOWE = ['SUN','MON','TUE','WED','THU','FRI','SAT'];
+var MON3 = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+var VARIANTS = ['v-sage','v-kraft','v-sagegrid','v-ivory','v-olive','v-ivorygrid'];
+var TAPES = ['t-cream','t-gingham','t-stripe','t-dots','t-sage','t-check','t-wave'];
+var SPRIG = '<svg class="sprig" viewBox="-30 -175 70 180"><path d="M0 0 C 8 -40, 4 -90, 18 -150" stroke="#6F7A55" stroke-width="2.6" fill="none" stroke-linecap="round"/>' +
+  [[-12.5,-22.8,15,6.6,54],[15.6,-41.5,14.4,6.2,-40],[-7.8,-60,13.6,5.9,52],[18,-79,12.8,5.6,-42],[-2,-98,12,5.2,48],[21.8,-116,11,4.9,-34],[5,-135,10.5,4.6,57]]
+  .map(function(e){return '<ellipse cx="'+e[0]+'" cy="'+e[1]+'" rx="'+e[2]+'" ry="'+e[3]+'" transform="rotate('+e[4]+' '+e[0]+' '+e[1]+')" fill="#6F7A55" opacity=".85"/>';}).join('') +
+  '<ellipse cx="18" cy="-158" rx="6" ry="11" fill="#6F7A55"/></svg>';
+
+var state = { start:null, today:'', cache:{}, current:null };
+var $ = function(id){ return document.getElementById(id); };
+
+/* ---------- utils ---------- */
+function pad(n){ return (n<10?'0':'')+n; }
+function ymd(d){ return d.getUTCFullYear()+'-'+pad(d.getUTCMonth()+1)+'-'+pad(d.getUTCDate()); }
+function parse(s){ var p=s.split('-'); return new Date(Date.UTC(+p[0],+p[1]-1,+p[2])); }
+function addDays(d,n){ return new Date(d.getTime()+n*86400000); }
+function sundayOf(s){ var d=parse(s); return addDays(d,-d.getUTCDay()); }
+function range(){ var st=state.start; return { start:ymd(st), end:ymd(addDays(st,13)), startDate:st }; }
+function localToday(){ var n=new Date(); return n.getFullYear()+'-'+pad(n.getMonth()+1)+'-'+pad(n.getDate()); }
+function hash(s){ var h=2166136261; for(var i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=Math.imul(h,16777619); } return h>>>0; }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function korDate(s){ var d=parse(s); return (d.getUTCMonth()+1)+'월 '+d.getUTCDate()+'일 '+DOW[d.getUTCDay()]+'요일'; }
+function torn(seed,n,amp){
+  var r=seed, pts=[], rnd=function(){ r=(Math.imul(r,1103515245)+12345)>>>0; return (r%1000)/1000; };
+  var i; for(i=0;i<=n;i++) pts.push((i*100/n).toFixed(1)+'% '+(rnd()*amp).toFixed(1)+'px');
+  for(i=1;i<=n;i++) pts.push('calc(100% - '+(rnd()*amp).toFixed(1)+'px) '+(i*100/n).toFixed(1)+'%');
+  for(i=n;i>=0;i--) pts.push((i*100/n).toFixed(1)+'% calc(100% - '+(rnd()*amp).toFixed(1)+'px)');
+  for(i=n-1;i>0;i--) pts.push((rnd()*amp).toFixed(1)+'px '+(i*100/n).toFixed(1)+'%');
+  return 'polygon('+pts.join(',')+')';
+}
+function look(date){
+  var h=hash(date);
+  return { v:VARIANTS[h%VARIANTS.length], t:TAPES[(h>>>4)%TAPES.length], rot:(((h>>>8)%9)-4)*0.55, trot:(((h>>>12)%7)-3), torn:torn(h,12,3) };
+}
+function toast(msg){ var t=$('toast'); t.textContent=msg; t.classList.add('on'); clearTimeout(toast._t); toast._t=setTimeout(function(){ t.classList.remove('on'); },2200); }
+function friendly(err){
+  var m=String(err && (err.message||err) || '');
+  if(/401|unauthorized/i.test(m)) return '노션 토큰을 확인해 주세요 (스크립트 속성 NOTION_TOKEN).';
+  if(/404|object_not_found|Could not find/i.test(m)) return '노션 통합이 묵상노트·QT 본문에 연결되어 있는지 확인해 주세요.';
+  if(/ACCESS_KEY/.test(m)) return 'Apps Script 스크립트 속성에 ACCESS_KEY 를 넣어 주세요.';
+  if(/access key/i.test(m)) return '접근 키가 맞지 않아요. 노션에 붙인 주소 끝의 ?k= 값을 확인해 주세요.';
+  if(/NETWORK|Failed to fetch|HTTP 40[0-9]/.test(m)) return 'Apps Script에 연결하지 못했어요. 웹 앱 주소와 배포 설정(액세스: 모든 사용자)을 확인해 주세요.';
+  return m || '알 수 없는 오류가 났어요.';
+}
+
+/* ---------- server bridge (Apps Script or demo) ---------- */
+function call(fn){
+  var args=[].slice.call(arguments,1);
+  if(!API) return window.QT_DEMO[fn].apply(null,args);
+  // text/plain keeps this a simple request (no CORS preflight) for the Apps Script web app
+  return fetch(API,{ method:'POST', redirect:'follow', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({ fn:fn, key:KEY, args:args }) })
+    .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); },
+          function(){ throw new Error('NETWORK'); })
+    .then(function(j){ if(!j || !j.ok) throw new Error((j&&j.error)||'알 수 없는 오류'); return j.data; });
+}
+function store(k,v){ try{ if(v===undefined) return JSON.parse(localStorage.getItem('qt:'+k)||'null'); localStorage.setItem('qt:'+k,JSON.stringify(v)); }catch(e){ return null; } }
+
+/* ---------- data ---------- */
+function index(data){
+  var notes={}, passages={};
+  (data.notes||[]).forEach(function(n){ if(!n.date) return; (notes[n.date]=notes[n.date]||[]).push(n); });
+  (data.passages||[]).forEach(function(p){ if(p.date && !passages[p.date]) passages[p.date]=p; });
+  return { notes:notes, passages:passages, warn:data.warn };
+}
+function load(force){
+  var r=range(), k=r.start+'_'+r.end;
+  render(r);
+  if(state.cache[k] && !force) return Promise.resolve();
+  $('grid').classList.add('loading'); $('status').textContent='불러오는 중…';
+  if(!state.cache[k]){ var saved=store(k); if(saved){ state.cache[k]=index(saved); render(r); } }
+  return call('apiRange',r.start,r.end).then(function(data){
+    state.cache[k]=index(data); $('notice').innerHTML=''; if(API) store(k,data);
+    if(!API) showNotice('설정 전 미리보기예요. 예시 메모로 둘러볼 수 있어요.',false);
+    if(data.warn) showNotice(data.warn,false);
+  }).catch(function(err){ showNotice(friendly(err),true); })
+  .then(function(){ $('grid').classList.remove('loading'); $('status').textContent=''; render(range()); });
+}
+function showNotice(msg,retry){
+  $('notice').innerHTML='<div class="notice">'+esc(msg)+(retry?'<button class="btn" id="retry">다시 시도</button>':'')+'</div>';
+  if(retry) $('retry').onclick=function(){ load(true); };
+}
+function bucket(){ var r=range(); return state.cache[r.start+'_'+r.end]; }
+
+/* ---------- render calendar ---------- */
+function memoHTML(n,date,extra){
+  var L=look(date+(extra||'')), text=n.verse||n.title||'묵상 기록';
+  var ref=(n.verse&&n.title)?'<span class="ref">— '+esc(n.title)+'</span>':'';
+  return '<span class="memo '+L.v+(extra?' back':'')+'" style="--rot:'+L.rot+'deg;--trot:'+L.trot+'deg;--torn:'+L.torn+'">'+
+    '<span class="paper"></span><span class="tape '+L.t+'"></span><span class="tape2 t-cream"></span>'+
+    (extra?'':'<span class="txt">'+esc(text)+'</span>'+ref)+'</span>';
+}
+function render(r){
+  var a=r.startDate, z=addDays(a,13);
+  if(a.getUTCMonth()===z.getUTCMonth()) $('mName').textContent=MONTHS[a.getUTCMonth()];
+  else $('mName').textContent=MON3[a.getUTCMonth()]+' – '+MON3[z.getUTCMonth()];
+  $('yName').textContent=z.getUTCFullYear()+' · '+(a.getUTCMonth()+1)+'.'+a.getUTCDate()+' – '+(z.getUTCMonth()+1)+'.'+z.getUTCDate();
+  var b=bucket()||{notes:{},passages:{}}, html='', d=a;
+  for(var i=0;i<14;i++){
+    var ds=ymd(d), notes=b.notes[ds]||[], p=b.passages[ds], day=d.getUTCDate(), wd=d.getUTCDay();
+    var cls='cell'+(wd===0?' sun':'')+(ds===state.today?' today':'');
+    html+='<div class="'+cls+'" data-date="'+ds+'" title="'+esc(p?p.title:'')+'">'+
+      '<div class="head"><span><span class="num">'+day+'</span>'+((day===1||i===0)?'<span class="mon">'+(d.getUTCMonth()+1)+'월</span>':'')+'</span>'+
+      '<span class="dow">'+DOWE[wd]+'</span>'+(p?'<span class="psg">'+esc(p.title)+'</span>':'')+'</div>'+
+      '<div class="body">'+(p?'<span class="psg-m">📖 '+esc(p.title)+'</span>':'');
+    if(notes.length){
+      html+='<div class="stack">'+(notes.length>1?memoHTML(notes[1],ds,'b'):'')+memoHTML(notes[0],ds)+(notes.length>1?'<span class="more">+'+(notes.length-1)+'</span>':'')+'</div>';
+    } else {
+      html+='<span class="add">+ 기록하기</span>';
+    }
+    html+='</div></div>';
+    d=addDays(d,1);
+  }
+  $('grid').innerHTML=html;
+  fitText();
+}
+/* fit the handwriting to each memo's height (desktop grid) */
+function fitText(){
+  var mobile=window.matchMedia('(max-width:640px)').matches;
+  [].forEach.call(document.querySelectorAll('#grid .memo:not(.back) .txt'),function(t){
+    t.style.webkitLineClamp=''; t.style.maxHeight='';
+    if(mobile) return;
+    var memo=t.parentNode, box=memo.parentNode, ref=memo.querySelector('.ref');
+    var cs=getComputedStyle(t), lh=parseFloat(cs.lineHeight)||22, pt=parseFloat(cs.paddingTop)||0;
+    var avail=box.clientHeight-pt-(ref?22:0)-14;
+    var lines=Math.max(2,Math.floor(avail/lh));
+    t.style.webkitLineClamp=lines; t.style.maxHeight=(lines*lh+pt)+'px';
+  });
+}
+var rz; window.addEventListener('resize',function(){ clearTimeout(rz); rz=setTimeout(fitText,120); });
+if(document.fonts&&document.fonts.ready) document.fonts.ready.then(function(){ fitText(); });
+
+/* ---------- journal modal ---------- */
+function openBook(html){ $('book').innerHTML='<button class="close" aria-label="닫기">×</button>'+html; $('overlay').hidden=false; $('book').querySelector('.close').onclick=closeBook; }
+function closeBook(){ $('overlay').hidden=true; $('book').innerHTML=''; state.current=null; }
+function bigMemo(date,inner){
+  var L=look(date);
+  return '<div class="bigmemo '+L.v+'"><span class="paper"'+(L.v==='v-kraft'?' style="clip-path:'+L.torn+'"':'')+'></span><span class="tape '+L.t+'"></span><span class="tape2 t-cream"></span>'+inner+'</div>';
+}
+function leftPage(title,date,inner,extra){
+  return '<section class="pg left"><span class="kraftbg" style="--tornwide:'+torn(hash(date)+7,10,5)+'"></span>'+
+    SPRIG+'<h2>today\'s word</h2><div class="meta">'+title+'<span>'+korDate(date)+'</span></div>'+(extra||'')+inner+'</section>';
+}
+function label(t,sub,tape){ return '<span class="label"><span class="tape-deco '+(tape||'t-cream')+'"></span>'+t+(sub?'<small>'+sub+'</small>':'')+'</span>'; }
+
+function openWrite(date){
+  var b=bucket()||{passages:{}}, p=b.passages[date];
+  state.current={mode:'write',date:date,passage:p||null};
+  openBook(
+    leftPage('<span class="chip">📖 <input id="fTitle" value="'+esc(p?p.title:'')+'" placeholder="본문 (예: 신 13:1-18)"></span>',date,
+      bigMemo(date,'<textarea class="say" id="fVerse" rows="5" placeholder="마음에 남은 한 구절이나 핵심을 적어 보세요. 이 메모가 달력에 붙어요."></textarea>'))+
+    '<section class="pg right">'+label('notes','오늘의 묵상','t-cream')+
+      '<div class="lined"><textarea id="fText" placeholder="자유롭게 적어 보세요."></textarea></div></section>'+
+    '<div class="bar"><span class="hint">메모는 노션 묵상노트에 저장돼요</span>'+
+      '<span id="nlink"><button class="btn" id="bNotion">노션에서 쓰기 ↗</button></span>'+
+      '<button class="btn primary" id="bSave">메모 붙이기 📌</button></div>');
+  setTimeout(function(){ var v=$('fVerse'); if(v) v.focus(); },50);
+  $('bSave').onclick=saveNew;
+  $('bNotion').onclick=createInNotion;
+}
+function payloadFromForm(){
+  var cur=state.current;
+  return { date:cur.date, title:($('fTitle').value||'').trim()||(cur.passage?cur.passage.title:'묵상'), verse:($('fVerse').value||'').trim(), text:$('fText').value||'', passageId:cur.passage?cur.passage.id:null };
+}
+function saveNew(){
+  var p=payloadFromForm();
+  if(!p.verse && !p.text.trim()){ toast('메모나 묵상을 한 줄이라도 적어 주세요'); return; }
+  var btn=$('bSave'); btn.disabled=true; btn.textContent='붙이는 중…';
+  call('apiSave',p).then(function(note){
+    addNote(note); closeBook(); render(range()); pop(note.date); toast('메모를 붙였어요 📌');
+  }).catch(function(err){ btn.disabled=false; btn.textContent='메모 붙이기 📌'; toast(friendly(err)); });
+}
+function createInNotion(){
+  var p=payloadFromForm(), btn=$('bNotion'); btn.disabled=true; btn.textContent='만드는 중…';
+  call('apiCreateInNotion',p).then(function(res){
+    if(res.note) addNote(res.note);
+    render(range());
+    $('nlink').innerHTML='<a class="btn primary" href="'+esc(res.url)+'" target="_blank" rel="noopener">만들었어요 · 노션에서 열기 ↗</a>';
+    $('bSave').style.display='none';
+  }).catch(function(err){ btn.disabled=false; btn.textContent='노션에서 쓰기 ↗'; toast(friendly(err)); });
+}
+function addNote(note){
+  var b=bucket(); if(!b||!note||!note.date) return;
+  var r0=range(); setTimeout(function(){ if(API) store(r0.start+'_'+r0.end,{ notes:[].concat.apply([],Object.keys(b.notes).map(function(k){return b.notes[k];})), passages:Object.keys(b.passages).map(function(k){return b.passages[k];}) }); },0);
+  var list=b.notes[note.date]=b.notes[note.date]||[];
+  var i=list.findIndex(function(n){return n.id===note.id;});
+  if(i>=0) list[i]=Object.assign({},list[i],note); else list.push(note);
+}
+function pop(date){ var c=document.querySelector('.cell[data-date="'+date+'"] .memo:not(.back)'); if(c){ c.classList.add('new'); } }
+
+function openDetail(date,idx){
+  var b=bucket(), notes=(b&&b.notes[date])||[], n=notes[idx||0]; if(!n) return;
+  state.current={mode:'detail',date:date,note:n,idx:idx||0};
+  var tabs=notes.length>1?'<div class="tabs">'+notes.map(function(x,i){ return '<button class="tape-deco '+TAPES[i%TAPES.length]+(i===(idx||0)?' on':'')+'" data-i="'+i+'">'+esc(x.title||('노트 '+(i+1)))+'</button>'; }).join('')+'</div>':'';
+  openBook(
+    leftPage('<span class="chip">📖 '+esc(n.title||'')+'</span>',date,
+      bigMemo(date,'<div class="say" id="vText">'+(n.verse?esc(n.verse):'<span style="opacity:.5">아직 중심말씀이 비어 있어요</span>')+'</div>')+
+      (n.title?'<div class="ref">'+esc(n.title)+'</div>':''),tabs)+
+    '<section class="pg right">'+label('notes','묵상 노트','t-cream')+
+      '<div class="lined" id="body"><p class="empty">불러오는 중…</p></div>'+
+      '<div class="addbox" id="addbox" hidden>'+label('more','이어 쓰기','t-sage')+
+        '<div class="lined"><textarea id="fMore" placeholder="덧붙일 묵상을 적어 보세요."></textarea></div></div></section>'+
+    '<div class="bar"><a class="btn" href="'+esc(n.url||'#')+'" target="_blank" rel="noopener">노션에서 열기 ↗</a>'+
+      '<button class="btn" id="bEditVerse">메모 고치기</button>'+
+      '<button class="btn primary" id="bMore">✎ 이어 쓰기</button></div>');
+  [].forEach.call($('book').querySelectorAll('.tabs button'),function(t){ t.onclick=function(){ openDetail(date,+t.dataset.i); }; });
+  $('bMore').onclick=function(){
+    var box=$('addbox');
+    if(box.hidden){ box.hidden=false; $('fMore').focus(); this.textContent='저장'; return; }
+    saveMore();
+  };
+  $('bEditVerse').onclick=function(){
+    var cur=state.current, holder=$('vText');
+    if(holder.tagName==='TEXTAREA'){ saveVerse(holder.value); return; }
+    var ta=document.createElement('textarea'); ta.className='say'; ta.id='vText'; ta.rows=5; ta.value=cur.note.verse||'';
+    holder.replaceWith(ta); ta.focus(); this.textContent='메모 저장';
+  };
+  call('apiNote',n.id).then(function(full){
+    if(!state.current||state.current.note!==n) return;
+    $('body').innerHTML=bodyHTML(full.blocks||[]);
+  }).catch(function(err){ var el=$('body'); if(el) el.innerHTML='<p class="empty">'+esc(friendly(err))+'</p>'; });
+}
+function bodyHTML(blocks){
+  var out=blocks.filter(function(b){ return b.text || b.type==='divider'; }).map(function(b){
+    if(b.type==='divider') return '<p class="empty">— — —</p>';
+    var t=esc(b.text);
+    if(b.type==='quote'||b.type==='callout') return '<p class="q">'+t+'</p>';
+    if(/^heading/.test(b.type)) return '<p class="h">'+t+'</p>';
+    if(b.type==='bulleted_list_item') return '<p>• '+t+'</p>';
+    if(b.type==='numbered_list_item') return '<p>· '+t+'</p>';
+    if(b.type==='to_do') return '<p>'+(b.checked?'☑ ':'☐ ')+t+'</p>';
+    return '<p>'+t+'</p>';
+  });
+  return out.length?out.join(''):'<p class="empty">아직 적은 묵상이 없어요. ‘이어 쓰기’로 적어 보세요.</p>';
+}
+function saveMore(){
+  var cur=state.current, text=$('fMore').value;
+  if(!text.trim()){ toast('덧붙일 내용을 적어 주세요'); return; }
+  var btn=$('bMore'); btn.disabled=true; btn.textContent='저장 중…';
+  call('apiSave',{ id:cur.note.id, text:text }).then(function(){
+    toast('이어 썼어요 ✎'); openDetail(cur.date,cur.idx);
+  }).catch(function(err){ btn.disabled=false; btn.textContent='저장'; toast(friendly(err)); });
+}
+function saveVerse(v){
+  var cur=state.current, btn=$('bEditVerse'); btn.disabled=true; btn.textContent='저장 중…';
+  call('apiSave',{ id:cur.note.id, verse:v.trim() }).then(function(note){
+    addNote(Object.assign({},cur.note,note,{verse:v.trim()})); render(range()); toast('메모를 고쳤어요'); openDetail(cur.date,cur.idx);
+  }).catch(function(err){ btn.disabled=false; btn.textContent='메모 저장'; toast(friendly(err)); });
+}
+
+/* ---------- events ---------- */
+$('grid').addEventListener('click',function(e){
+  var c=e.target.closest('.cell'); if(!c) return;
+  var date=c.dataset.date, b=bucket(), notes=b&&b.notes[date];
+  if(notes&&notes.length) openDetail(date,0); else openWrite(date);
+});
+$('overlay').addEventListener('click',function(e){ if(e.target===this) closeBook(); });
+document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&!$('overlay').hidden) closeBook(); });
+$('prev').onclick=function(){ state.start=addDays(state.start,-14); load(); };
+$('next').onclick=function(){ state.start=addDays(state.start,14); load(); };
+$('goToday').onclick=function(){ state.start=sundayOf(state.today); load(); };
+$('writeToday').onclick=function(){
+  var r=range(); if(state.today<r.start||state.today>r.end) state.start=sundayOf(state.today);
+  load().then(function(){ var n=(bucket()||{notes:{}}).notes[state.today]; if(n&&n.length) openDetail(state.today,0); else openWrite(state.today); });
+};
+
+/* ---------- start ---------- */
+state.today=localToday();
+state.start=sundayOf(state.today);
+load(true);
+})();
+</script>
+</body>
+</html>
