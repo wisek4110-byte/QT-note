@@ -123,7 +123,8 @@ body.deco .toast{bottom:150px}
 .stk.off{opacity:.38;border-style:dashed;border-color:#CFC9BA}
 .stk.off .badge{color:var(--olive)}
 .tray-list.manage .stk{cursor:pointer;animation:wiggle .32s ease-in-out infinite alternate}
-.tray-list.manage .stk.off{animation:none}
+.tray-list.manage .stk.off,.tray-list.manage .stk.fixed{animation:none}
+.tray-list.manage .stk.fixed{opacity:.55;cursor:default}
 @keyframes wiggle{from{transform:rotate(-2.5deg)}to{transform:rotate(2.5deg)}}
 .tray-empty{font:300 12.5px var(--sans);color:var(--soft);padding:20px 6px}
 .stk-label{flex:none;align-self:center;font:500 11px var(--sans);color:var(--soft);writing-mode:vertical-rl;letter-spacing:.1em}
@@ -574,7 +575,8 @@ function renderTray(){
   var man=!!state.manage, hid=state.hidden||[];
   var items=BUILTIN.map(function(n){ return { src:'builtin:'+n, url:'assets/stickers/'+n+'.svg' }; })
     .concat(state.lib.map(function(l){ return { src:l.id, url:l.url }; }));
-  var vis=items.filter(function(it){ return hid.indexOf(it.src)<0; }), off=items.filter(function(it){ return hid.indexOf(it.src)>=0; });
+  var keep=function(it){ return it.src.indexOf('builtin:')===0 || hid.indexOf(it.src)<0; };   // 기본 스티커는 항상 남아요
+  var vis=items.filter(keep), off=items.filter(function(it){ return !keep(it); });
   var h=vis.map(function(it){ return trayItem(it,false); }).join('');
   if(man&&off.length) h+='<span class="stk-sep"></span><span class="stk-label">숨긴 스티커</span>'+off.map(function(it){ return trayItem(it,true); }).join('');
   if(!vis.length&&!man) h='<span class="tray-empty">목록이 비었어요. ✎ 정리에서 숨긴 스티커를 다시 꺼내거나 이미지를 올려 보세요.</span>';
@@ -582,12 +584,14 @@ function renderTray(){
   $('trayList').classList.toggle('manage',man);
   $('manageBtn').textContent=man?'✓ 정리 끝':'✎ 정리';
   $('manageBtn').classList.toggle('primary',man);
-  $('trayHint').textContent=man?'× 누르면 목록에서 빠져요 · 흐린 스티커는 누르면 다시 나와요 · 이미 붙인 스티커는 그대로예요':'끌어다 날짜 칸에 붙이세요 · 휴대폰은 스티커를 고르고 칸을 톡';
+  var mine=state.lib.length;
+  $('trayHint').textContent=man?(mine?'내가 올린 스티커의 × 를 누르면 목록에서 빠져요 · 흐린 스티커는 누르면 다시 나와요 · 이미 붙인 스티커는 그대로예요':'아직 올린 스티커가 없어요. 기본 스티커는 항상 남아 있어요'):'끌어다 날짜 칸에 붙이세요 · 휴대폰은 스티커를 고르고 칸을 톡';
   markUploading();
 }
 function trayItem(it,isHidden){
-  return '<button class="stk'+(isHidden?' off':'')+(state.pick===it.src?' pick':'')+'" data-src="'+esc(it.src)+'" title="'+(state.manage?(isHidden?'다시 꺼내기':'목록에서 빼기'):'')+'">'+
-    '<img src="'+esc(it.url)+'" alt="" draggable="false" onerror="this.style.visibility=\'hidden\'">'+(state.manage?'<span class="badge">'+(isHidden?'↺':'×')+'</span>':'')+'</button>';
+  var editable=state.manage&&it.src.indexOf('builtin:')!==0;
+  return '<button class="stk'+(isHidden?' off':'')+(state.manage&&!editable?' fixed':'')+(state.pick===it.src?' pick':'')+'" data-src="'+esc(it.src)+'" title="'+(editable?(isHidden?'다시 꺼내기':'목록에서 빼기'):'')+'">'+
+    '<img src="'+esc(it.url)+'" alt="" draggable="false" onerror="this.style.visibility=\'hidden\'">'+(editable?'<span class="badge">'+(isHidden?'↺':'×')+'</span>':'')+'</button>';
 }
 function toggleHidden(src){
   var hid=state.hidden=(state.hidden||[]).slice(), i=hid.indexOf(src), hide=i<0;
@@ -648,7 +652,7 @@ $('trayList').addEventListener('pointerdown',function(e){
 });
 $('trayList').addEventListener('click',function(e){
   if(!state.manage) return;
-  var it=e.target.closest('.stk'); if(!it||it.classList.contains('up')) return;
+  var it=e.target.closest('.stk'); if(!it||it.classList.contains('up')||it.dataset.src.indexOf('builtin:')===0) return;
   toggleHidden(it.dataset.src);
 });
 $('grid').addEventListener('pointerdown',function(e){
