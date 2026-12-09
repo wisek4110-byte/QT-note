@@ -6,18 +6,25 @@
  * 스크립트 속성(프로젝트 설정 ⚙ → 스크립트 속성)에 넣는 값
  *   NOTION_TOKEN  (필수)  노션 통합의 시크릿 (ntn_…)
  *   ACCESS_KEY    (필수)  아무 단어. 노션에 붙이는 위젯 주소 끝에 ?k=그단어 로 들어가요.
- *   NOTE_DS / PASSAGE_DS / TEMPLATE_ID (선택) 아래 기본값을 바꿀 때만
+ *   NOTE_DS / PASSAGE_DS / STICKER_DS / TEMPLATE_ID / ASSET_BASE (선택) 아래 기본값을 바꿀 때만
+ *
+ * 코드를 고친 뒤에는: 배포 → 배포 관리 → ✏️ → 버전: 새 버전 → 배포 (주소는 그대로)
  */
 
 var NOTION_VERSION = '2025-09-03';
 var DEFAULTS = {
   NOTE_DS: '6da5ed56-ad75-435b-a4b4-ab379648e5e4',     // 묵상노트 (데이터 소스)
   PASSAGE_DS: '4316860b-8b5e-81aa-a730-000bc705a877',  // QT 본문 (날짜별 페세지)
-  TEMPLATE_ID: '4316860b-8b5e-819b-a207-f69efc3c4c15'  // 묵상노트의 'QT 노트' 템플릿
+  STICKER_DS: '4316860b-8b5e-81fb-821b-000b53633248',  // QT 스티커
+  TEMPLATE_ID: '4316860b-8b5e-819b-a207-f69efc3c4c15', // 묵상노트의 'QT 노트' 템플릿
+  ASSET_BASE: 'https://wisek4110-byte.github.io/QT-note/assets/'
 };
 // 노션 속성 이름 (노션에서 이름을 바꾸면 여기도 같이 바꿔 주세요)
-var NOTE = { title: '범위', date: '날짜', verse: '중심말씀', summary: 'summary', passage: 'QT 본문' };
+var NOTE = { title: '범위', date: '날짜', verse: '중심말씀', summary: 'summary', passage: 'QT 본문', paper: '메모지' };
 var PASSAGE = { title: '본문', date: '날짜' };
+var STICKER = { title: '이름', image: '이미지', kind: '종류', date: '날짜', place: '배치', src: '원본' };
+// 위젯의 종이 순서와 같아야 해요 (index.html 의 VARIANTS)
+var PAPERS = ['memo_sage.svg', 'memo_kraft.svg', 'memo_sagegrid.svg', 'memo_ivory.svg', 'memo_olive.svg', 'memo_ivorygrid.svg'];
 var TZ = 'Asia/Seoul';
 
 /* ------------------------------------------------------------------ web app (JSON API) */
@@ -30,7 +37,11 @@ function doGet() {
 function doPost(e) {
   try {
     var req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    var fns = { apiRange: apiRange, apiNote: apiNote, apiSave: apiSave, apiCreateInNotion: apiCreateInNotion };
+    var fns = {
+      apiRange: apiRange, apiNote: apiNote, apiSave: apiSave, apiCreateInNotion: apiCreateInNotion,
+      apiUploadSticker: apiUploadSticker, apiPlaceSticker: apiPlaceSticker,
+      apiUpdateSticker: apiUpdateSticker, apiRemoveSticker: apiRemoveSticker
+    };
     if (!Object.prototype.hasOwnProperty.call(fns, req.fn)) throw new Error('unknown function');
     var data = fns[req.fn].apply(null, [String(req.key || '')].concat(req.args || []));
     return json_({ ok: true, data: data });
@@ -45,7 +56,7 @@ function json_(o) {
 
 /* ---------------------------------------------- functions the widget calls */
 
-/** 달력 칸 범위(start~end)의 노트와 본문 */
+/** 달력 칸 범위(start~end)의 노트, 본문, 스티커 */
 function apiRange(key, start, end) {
   checkKey_(key);
   if (!isYmd_(start) || !isYmd_(end)) throw new Error('날짜 형식이 올바르지 않아요.');
@@ -57,14 +68,14 @@ function apiNote(key, id) {
   checkKey_(key);
   var page = notion_('get', '/pages/' + cleanId_(id));
   var note = noteSummary_(page);
-  note.summary = plain_(page.properties[NOTE.summary]);
   note.blocks = readBlocks_(page.id, 0);
   return note;
 }
 
 /**
  * 저장. p.id 가 있으면 기존 노트 수정(중심말씀 변경, 묵상 이어 쓰기),
- * 없으면 새 노트 만들기: 제목 = 본문(예: 신 13:1-18), 날짜, 중심말씀, QT 본문 연결, 묵상 글
+ * 없으면 'QT 노트' 템플릿으로 새 노트: 제목 = 본문, 날짜, 중심말씀, QT 본문 연결, 메모지,
+ * 그리고 중심말씀은 Today's Word 칸에, 묵상은 Meditation 칸 아래에 넣어요.
  */
 function apiSave(key, p) {
   checkKey_(key);
@@ -80,19 +91,7 @@ function apiSave(key, p) {
     return noteSummary_(notion_('get', '/pages/' + id));
   }
   if (!isYmd_(p.date)) throw new Error('날짜가 없어요.');
-  var c = conf_();
-  var children = [];
-  if (p.verse) children.push({ type: 'quote', quote: { rich_text: rt_(p.verse), color: 'green_background' } });
-  children = children.concat(textBlocks_(p.text || ''));
-  var body = {
-    parent: { type: 'data_source_id', data_source_id: c.noteDs },
-    icon: { type: 'emoji', emoji: '🗒️' },
-    properties: newProps_(p),
-    children: children.slice(0, 100)
-  };
-  var page = notion_('post', '/pages', body);
-  if (children.length > 100) appendBlocks_(page.id, children.slice(100));
-  return noteSummary_(page);
+  return noteSummary_(createNote_(p, true));
 }
 
 /** '노션에서 쓰기': 'QT 노트' 템플릿으로 노트를 만들고 주소를 돌려줌 */
@@ -100,19 +99,67 @@ function apiCreateInNotion(key, p) {
   checkKey_(key);
   p = p || {};
   if (!isYmd_(p.date)) throw new Error('날짜가 없어요.');
-  var c = conf_();
-  var body = { parent: { type: 'data_source_id', data_source_id: c.noteDs }, properties: newProps_(p) };
-  var page;
-  if (c.templateId) {
-    try {
-      page = notion_('post', '/pages', Object.assign({}, body, { template: { type: 'template_id', template_id: c.templateId } }));
-    } catch (err) {
-      if (!/400|validation/i.test(String(err.message))) throw err;
-      page = null; // 템플릿을 못 쓰면 아래에서 빈 노트로 만듦
-    }
-  }
-  if (!page) page = notion_('post', '/pages', Object.assign({}, body, { icon: { type: 'emoji', emoji: '🗒️' } }));
+  var page = createNote_(p, false);
   return { url: page.url, note: noteSummary_(page) };
+}
+
+/** 스티커 이미지 올리기 → QT 스티커 DB의 '보관함' */
+function apiUploadSticker(key, f) {
+  checkKey_(key);
+  f = f || {};
+  var c = conf_();
+  if (!c.stickerDs) throw new Error('STICKER_DS 가 없어요.');
+  var types = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
+  var type = types[f.type] ? f.type : 'image/png';
+  var bytes = Utilities.base64Decode(String(f.data || '').replace(/^data:[^,]*,/, ''));
+  if (!bytes.length) throw new Error('이미지가 비어 있어요.');
+  if (bytes.length > 4.5 * 1024 * 1024) throw new Error('이미지가 너무 커요 (4MB 이하).');
+  var name = String(f.name || 'sticker').replace(/\.[a-z0-9]+$/i, '').replace(/[^\w가-힣 .-]/g, '').trim().slice(0, 40) || 'sticker';
+  var filename = name + '.' + types[type];
+  var fu = notion_('post', '/file_uploads', { mode: 'single_part', filename: filename, content_type: type });
+  notionSend_(fu.upload_url || ('https://api.notion.com/v1/file_uploads/' + fu.id + '/send'), Utilities.newBlob(bytes, type, filename));
+  var props = {};
+  props[STICKER.title] = { title: rt_(name) };
+  props[STICKER.kind] = { select: { name: '보관함' } };
+  props[STICKER.image] = { files: [{ type: 'file_upload', file_upload: { id: fu.id }, name: filename }] };
+  var page = notion_('post', '/pages', { parent: { type: 'data_source_id', data_source_id: c.stickerDs }, properties: props });
+  return libItem_(page);
+}
+
+/** 달력에 스티커 붙이기 → QT 스티커 DB의 '붙임' */
+function apiPlaceSticker(key, s) {
+  checkKey_(key);
+  s = s || {};
+  var c = conf_();
+  if (!isYmd_(s.date)) throw new Error('날짜가 없어요.');
+  if (!s.src) throw new Error('스티커가 없어요.');
+  var props = {};
+  props[STICKER.title] = { title: rt_(String(s.src).indexOf('builtin:') === 0 ? String(s.src).slice(8) : '스티커') };
+  props[STICKER.kind] = { select: { name: '붙임' } };
+  props[STICKER.date] = { date: { start: s.date } };
+  props[STICKER.place] = { rich_text: rt_(JSON.stringify(placement_(s))) };
+  props[STICKER.src] = { rich_text: rt_(String(s.src).slice(0, 200)) };
+  var page = notion_('post', '/pages', { parent: { type: 'data_source_id', data_source_id: c.stickerDs }, properties: props });
+  return placeItem_(page);
+}
+
+/** 붙인 스티커 옮기기·돌리기·크기 */
+function apiUpdateSticker(key, s) {
+  checkKey_(key);
+  s = s || {};
+  if (!s.id) throw new Error('스티커가 없어요.');
+  var props = {};
+  props[STICKER.place] = { rich_text: rt_(JSON.stringify(placement_(s))) };
+  if (isYmd_(s.date)) props[STICKER.date] = { date: { start: s.date } };
+  notion_('patch', '/pages/' + cleanId_(s.id), { properties: props });
+  return { id: s.id };
+}
+
+/** 붙인 스티커 떼기, 또는 보관함 스티커 지우기 (노션 휴지통으로) */
+function apiRemoveSticker(key, id) {
+  checkKey_(key);
+  notion_('patch', '/pages/' + cleanId_(id), { in_trash: true });
+  return { id: id };
 }
 
 /* ------------------------------------------------------- 설치 점검 (편집기에서 실행) */
@@ -122,7 +169,7 @@ function checkSetup() {
   var c = conf_();
   Logger.log('토큰: ' + (c.token ? '있음 (' + c.token.slice(0, 7) + '…)' : '없음 ← 스크립트 속성 NOTION_TOKEN 을 넣어 주세요'));
   Logger.log('접근 키: ' + (c.key ? '있음 → 노션 위젯 주소 끝에 ?k=' + c.key : '없음 ← 스크립트 속성 ACCESS_KEY 를 넣어 주세요'));
-  [['묵상노트', c.noteDs], ['QT 본문', c.passageDs]].forEach(function (x) {
+  [['묵상노트', c.noteDs], ['QT 본문', c.passageDs], ['QT 스티커', c.stickerDs]].forEach(function (x) {
     try {
       var res = notion_('post', '/data_sources/' + x[1] + '/query', { page_size: 1 });
       Logger.log(x[0] + ': 연결됨 (' + res.results.length + '개 읽음)');
@@ -133,27 +180,37 @@ function checkSetup() {
   try {
     var r = gridRange_(Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'));
     var d = loadRange_(r.start, r.end);
-    Logger.log('이번 달 화면: 노트 ' + d.notes.length + '개, 본문 ' + d.passages.length + '개' + (d.warn ? ' (' + d.warn + ')' : ''));
+    Logger.log('이번 2주 화면: 노트 ' + d.notes.length + '개, 본문 ' + d.passages.length + '개, 붙인 스티커 ' + d.stickers.length + '개, 보관함 ' + d.library.length + '개' + (d.warn ? ' (' + d.warn + ')' : ''));
   } catch (err) {
-    Logger.log('이번 달 불러오기 실패 — ' + err.message);
+    Logger.log('이번 2주 불러오기 실패 — ' + err.message);
   }
 }
 
-/* ------------------------------------------------------------------ data */
+/* ------------------------------------------------------------------ notes */
 
 function loadRange_(start, end) {
   var c = conf_();
   var notes = queryAll_(c.noteDs, dateFilter_(NOTE.date, start, end), NOTE.date).map(noteSummary_)
     .filter(function (n) { return n.date; });
-  var passages = [], warn = '';
+  var passages = [], stickers = [], library = [], warn = [];
   try {
     passages = queryAll_(c.passageDs, dateFilter_(PASSAGE.date, start, end), PASSAGE.date).map(function (p) {
       return { id: p.id, title: plain_(p.properties[PASSAGE.title]), date: dateOf_(p.properties[PASSAGE.date]) };
     }).filter(function (p) { return p.date; });
   } catch (err) {
-    warn = 'QT 본문(날짜별 페세지)을 읽지 못했어요. 노트는 그대로 보여요. — ' + err.message;
+    warn.push('QT 본문(날짜별 페세지)을 읽지 못했어요. — ' + err.message);
   }
-  return { notes: notes, passages: passages, warn: warn };
+  if (c.stickerDs) {
+    try {
+      library = queryAll_(c.stickerDs, { property: STICKER.kind, select: { equals: '보관함' } }, null)
+        .map(libItem_).filter(function (x) { return x.url; });
+      stickers = queryAll_(c.stickerDs, { and: [{ property: STICKER.kind, select: { equals: '붙임' } }].concat(dateFilter_(STICKER.date, start, end).and) }, null)
+        .map(placeItem_).filter(function (x) { return x.date && x.src; });
+    } catch (err) {
+      warn.push('QT 스티커를 읽지 못했어요. — ' + err.message);
+    }
+  }
+  return { notes: notes, passages: passages, stickers: stickers, library: library, warn: warn.join(' / ') };
 }
 
 function noteSummary_(page) {
@@ -170,30 +227,129 @@ function noteSummary_(page) {
 }
 
 function newProps_(p) {
-  var props = {};
+  var c = conf_(), props = {};
   props[NOTE.title] = { title: rt_(String(p.title || '').trim() || '묵상') };
   props[NOTE.date] = { date: { start: p.date } };
-  if (p.verse) props[NOTE.verse] = { rich_text: rt_(p.verse) };
-  if (p.passageId) props[NOTE.passage] = { relation: [{ id: cleanId_(p.passageId) }] };
+  if (p.verse && hasProp_(c.noteDs, NOTE.verse)) props[NOTE.verse] = { rich_text: rt_(p.verse) };
+  if (p.passageId && hasProp_(c.noteDs, NOTE.passage)) props[NOTE.passage] = { relation: [{ id: cleanId_(p.passageId) }] };
+  if (c.assetBase && hasProp_(c.noteDs, NOTE.paper)) {
+    var file = paperFor_(p.date);
+    props[NOTE.paper] = { files: [{ name: file, type: 'external', external: { url: c.assetBase + file } }] };
+  }
   return props;
 }
 
-function dateFilter_(prop, start, end) {
-  return { and: [{ property: prop, date: { on_or_after: start } }, { property: prop, date: { on_or_before: end } }] };
+/** 위젯 달력과 같은 종이 (같은 날짜 → 같은 종이) */
+function paperFor_(date) {
+  var h = 2166136261;
+  for (var i = 0; i < date.length; i++) { h ^= date.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return PAPERS[(h >>> 0) % PAPERS.length];
 }
 
-function queryAll_(ds, filter, sortProp) {
-  var out = [], cursor = null;
-  for (var i = 0; i < 10; i++) {
-    var body = { filter: filter, sorts: [{ property: sortProp, direction: 'ascending' }], page_size: 100 };
-    if (cursor) body.start_cursor = cursor;
-    var res = notion_('post', '/data_sources/' + ds + '/query', body);
-    out = out.concat(res.results || []);
-    if (!res.has_more) break;
-    cursor = res.next_cursor;
+/** 템플릿으로 노트 만들기. fill 이면 중심말씀·묵상을 템플릿 칸에 채워요. 템플릿을 못 쓰면 일반 노트로. */
+function createNote_(p, fill) {
+  var c = conf_();
+  var props = newProps_(p);
+  var body = { parent: { type: 'data_source_id', data_source_id: c.noteDs }, properties: props };
+  var page = null;
+  if (c.templateId) {
+    try {
+      page = notion_('post', '/pages', assign_({}, body, { template: { type: 'template_id', template_id: c.templateId } }));
+    } catch (err) {
+      if (!/ 400 |validation/i.test(String(err.message))) throw err;
+      page = null;
+    }
   }
-  return out.filter(function (p) { return p.object === 'page' && !p.in_trash && !p.archived; });
+  if (!page) {
+    var children = fill ? (p.verse ? [quoteBlock_(p.verse)] : []).concat(textBlocks_(p.text)) : [];
+    page = notion_('post', '/pages', assign_({}, body, { icon: { type: 'emoji', emoji: '🗒️' }, children: children.slice(0, 100) }));
+    if (children.length > 100) appendBlocks_(page.id, children.slice(100));
+    return page;
+  }
+  fillTemplate_(page.id, fill ? p : null);
+  // 템플릿 속성(메모지 등)이 덮어썼을 수 있으니 우리 값을 다시 넣어요
+  var keep = {};
+  [NOTE.title, NOTE.date, NOTE.verse, NOTE.passage, NOTE.paper].forEach(function (k) { if (props[k]) keep[k] = props[k]; });
+  return notion_('patch', '/pages/' + page.id, { properties: keep });
 }
+
+/** 템플릿 내용이 생길 때까지 기다렸다가 Today's Word(인용) 칸과 Meditation 칸 아래에 글을 넣어요 */
+function fillTemplate_(pageId, p) {
+  var top = null;
+  for (var i = 0; i < 14; i++) {
+    var res = notion_('get', '/blocks/' + pageId + '/children?page_size=100');
+    var list = res.results || [];
+    if (list.length) {
+      top = list;
+      if (list.some(function (b) { return b.type === 'column_list'; }) || i >= 4) break;
+    }
+    Utilities.sleep(i < 4 ? 500 : 900);
+  }
+  if (!p) return !!top;
+  var kids = textBlocks_(p.text);
+  if (!top) {
+    var all = (p.verse ? [quoteBlock_(p.verse)] : []).concat(kids);
+    if (all.length) appendBlocks_(pageId, all);
+    return false;
+  }
+  var found = { quote: null, anchor: null, anchorParent: null };
+  findSlots_(pageId, top, 0, found);
+  if (p.verse) {
+    if (found.quote) notion_('patch', '/blocks/' + found.quote.id, { quote: { rich_text: rt_(p.verse) } });
+    else kids.unshift(quoteBlock_(p.verse));
+  }
+  if (kids.length) {
+    if (found.anchor) {
+      var after = found.anchor.id;
+      for (var j = 0; j < kids.length; j += 100) {
+        var r = notion_('patch', '/blocks/' + found.anchorParent + '/children', { children: kids.slice(j, j + 100), after: after });
+        var made = r.results || [];
+        if (made.length) after = made[made.length - 1].id;
+      }
+    } else {
+      appendBlocks_(pageId, kids);
+    }
+  }
+  return true;
+}
+
+function findSlots_(parentId, blocks, depth, found) {
+  blocks.forEach(function (b) {
+    var v = b[b.type] || {};
+    var text = (v.rich_text || []).map(function (x) { return x.plain_text || (x.text && x.text.content) || ''; }).join('');
+    if (!found.quote && b.type === 'quote') found.quote = b;
+    if (!found.anchor && b.type === 'paragraph' && /어떤 분이신가요|묵상/.test(text)) { found.anchor = b; found.anchorParent = parentId; }
+    if (b.has_children && depth < 3 && (b.type === 'column_list' || b.type === 'column')) {
+      var res = notion_('get', '/blocks/' + b.id + '/children?page_size=100');
+      findSlots_(b.id, res.results || [], depth + 1, found);
+    }
+  });
+}
+
+/* ------------------------------------------------------------------ stickers */
+
+function libItem_(page) {
+  var f = (page.properties[STICKER.image] && page.properties[STICKER.image].files || [])[0];
+  var url = f ? (f.file && f.file.url) || (f.external && f.external.url) || '' : '';
+  return { id: page.id, name: plain_(page.properties[STICKER.title]), url: url };
+}
+
+function placeItem_(page) {
+  var pl = {};
+  try { pl = JSON.parse(plain_(page.properties[STICKER.place]) || '{}'); } catch (e) {}
+  var o = placement_(pl);
+  o.id = page.id;
+  o.date = dateOf_(page.properties[STICKER.date]);
+  o.src = plain_(page.properties[STICKER.src]);
+  return o;
+}
+
+function placement_(s) {
+  var n = function (v, lo, hi, d) { v = Number(v); return isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v * 10) / 10)) : d; };
+  return { x: n(s.x, -20, 120, 50), y: n(s.y, -20, 120, 50), r: n(s.r, -180, 180, 0), s: n(s.s, 0.3, 3, 1) };
+}
+
+/* ------------------------------------------------------------------ blocks */
 
 /** 본문 블록을 글자로 (열/토글/콜아웃 안쪽까지 3단계) */
 function readBlocks_(id, depth) {
@@ -204,7 +360,7 @@ function readBlocks_(id, depth) {
       var t = b.type, v = b[t] || {};
       if (t === 'divider') { out.push({ type: 'divider' }); return; }
       if (v.rich_text) {
-        var text = v.rich_text.map(function (x) { return x.plain_text; }).join('');
+        var text = v.rich_text.map(function (x) { return x.plain_text || (x.text && x.text.content) || ''; }).join('');
         if (text) out.push({ type: t, text: text, checked: !!v.checked });
       }
       var into = ['column_list', 'column', 'toggle', 'callout', 'quote', 'synced_block', 'bulleted_list_item', 'numbered_list_item'];
@@ -214,6 +370,10 @@ function readBlocks_(id, depth) {
     cursor = res.next_cursor;
   }
   return out;
+}
+
+function quoteBlock_(text) {
+  return { type: 'quote', quote: { rich_text: rt_(text), color: 'green_background' } };
 }
 
 function textBlocks_(text) {
@@ -234,12 +394,15 @@ var CONF_ = null;
 function conf_() {
   if (CONF_) return CONF_;
   var p = PropertiesService.getScriptProperties();
+  var get = function (k) { var v = p.getProperty(k); return v === null ? DEFAULTS[k] : v; };
   return CONF_ = {
     token: (p.getProperty('NOTION_TOKEN') || '').trim(),
     key: (p.getProperty('ACCESS_KEY') || '').trim(),
-    noteDs: cleanId_(p.getProperty('NOTE_DS') || DEFAULTS.NOTE_DS),
-    passageDs: cleanId_(p.getProperty('PASSAGE_DS') || DEFAULTS.PASSAGE_DS),
-    templateId: cleanId_(p.getProperty('TEMPLATE_ID') === null ? DEFAULTS.TEMPLATE_ID : p.getProperty('TEMPLATE_ID'))
+    noteDs: cleanId_(get('NOTE_DS')),
+    passageDs: cleanId_(get('PASSAGE_DS')),
+    stickerDs: cleanId_(get('STICKER_DS')),
+    templateId: cleanId_(get('TEMPLATE_ID')),
+    assetBase: String(get('ASSET_BASE') || '').trim()
   };
 }
 
@@ -247,6 +410,21 @@ function checkKey_(key) {
   var c = conf_();
   if (!c.key) throw new Error('ACCESS_KEY 가 설정되지 않았어요.');
   if (key !== c.key) throw new Error('access key mismatch');
+}
+
+/** 데이터 소스에 그 속성이 있는지 (10분 캐시). 확인을 못 하면 있다고 봐요. */
+function hasProp_(ds, name) {
+  var cache = CacheService.getScriptCache(), k = 'schema:' + ds, hit = cache.get(k), map = null;
+  if (hit) map = JSON.parse(hit);
+  else {
+    try {
+      var d = notion_('get', '/data_sources/' + ds);
+      map = {};
+      Object.keys(d.properties || {}).forEach(function (n) { map[n] = 1; });
+      cache.put(k, JSON.stringify(map), 600);
+    } catch (e) { return true; }
+  }
+  return Object.prototype.hasOwnProperty.call(map, name);
 }
 
 function notion_(method, path, body) {
@@ -259,8 +437,23 @@ function notion_(method, path, body) {
     muteHttpExceptions: true
   };
   if (body) opt.payload = JSON.stringify(body);
+  return fetchRetry_('https://api.notion.com/v1' + path, opt);
+}
+
+/** 파일 업로드의 두 번째 단계 (multipart) */
+function notionSend_(url, blob) {
+  var c = conf_();
+  return fetchRetry_(url, {
+    method: 'post',
+    headers: { 'Authorization': 'Bearer ' + c.token, 'Notion-Version': NOTION_VERSION },
+    payload: { file: blob },
+    muteHttpExceptions: true
+  });
+}
+
+function fetchRetry_(url, opt) {
   for (var attempt = 1; attempt <= 4; attempt++) {
-    var res = UrlFetchApp.fetch('https://api.notion.com/v1' + path, opt);
+    var res = UrlFetchApp.fetch(url, opt);
     var code = res.getResponseCode();
     var txt = res.getContentText();
     if (code >= 200 && code < 300) return txt ? JSON.parse(txt) : {};
@@ -271,11 +464,16 @@ function notion_(method, path, body) {
   }
 }
 
+function assign_(t) {
+  for (var i = 1; i < arguments.length; i++) for (var k in arguments[i]) t[k] = arguments[i][k];
+  return t;
+}
+
 function rt_(s) {
   s = String(s || '');
   var out = [];
   for (var i = 0; i < s.length; i += 1900) out.push({ type: 'text', text: { content: s.slice(i, i + 1900) } });
-  return out.length ? out : [];
+  return out;
 }
 
 function plain_(prop) {
@@ -286,6 +484,24 @@ function plain_(prop) {
 
 function dateOf_(prop) {
   return prop && prop.date && prop.date.start ? String(prop.date.start).slice(0, 10) : '';
+}
+
+function dateFilter_(prop, start, end) {
+  return { and: [{ property: prop, date: { on_or_after: start } }, { property: prop, date: { on_or_before: end } }] };
+}
+
+function queryAll_(ds, filter, sortProp) {
+  var out = [], cursor = null;
+  for (var i = 0; i < 10; i++) {
+    var body = { filter: filter, page_size: 100,
+      sorts: [sortProp ? { property: sortProp, direction: 'ascending' } : { timestamp: 'created_time', direction: 'ascending' }] };
+    if (cursor) body.start_cursor = cursor;
+    var res = notion_('post', '/data_sources/' + ds + '/query', body);
+    out = out.concat(res.results || []);
+    if (!res.has_more) break;
+    cursor = res.next_cursor;
+  }
+  return out.filter(function (p) { return p.object === 'page' && !p.in_trash && !p.archived; });
 }
 
 function gridRange_(ymd) {
