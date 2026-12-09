@@ -14,9 +14,9 @@ window.QT_DEMO = (function () {
   function blocksOf(b) {
     if (!b) return [];
     return [{ type: 'section', name: 'today' }, { type: 'quote', text: b.verse || '' },
-      { type: 'section', name: 'meditation' }].concat(b.meditation.map(function (t) { return { type: 'paragraph', text: t }; }),
-      [{ type: 'section', name: 'apply' }], b.apply.map(function (t) { return { type: 'to_do', text: t, checked: false }; }),
-      [{ type: 'section', name: 'prayer' }, { type: 'callout', text: b.prayer || '주님,' }]);
+      { type: 'section', name: 'meditation' }].concat(b.meditation.map(function (t) { return { type: 'paragraph', text: t, e: 1 }; }),
+      [{ type: 'section', name: 'apply' }], b.apply.map(function (t) { return { type: 'to_do', text: t, checked: false, e: 1 }; }),
+      [{ type: 'section', name: 'prayer' }, { type: 'callout', text: b.prayer || '주님,', e: 1 }]);
   }
   add(-3, '주의 말씀은 내 발에 등이요 내 길에 빛이니이다', { meditation: ['예시 노트예요. 설정을 마치면 노션 묵상노트의 내용이 여기에 보여요.'], apply: ['하루 한 구절 소리 내어 읽기'], prayer: '주님, 오늘 걸음을 비춰 주세요.' });
   add(-1, '오늘 마음에 남은 한 구절을 이 메모에 적어요', { meditation: ['메모를 누르면 이렇게 펼친 노트로 볼 수 있어요.', '‘이어 쓰기’로 칸마다 덧붙일 수 있어요.'], apply: [], prayer: '' });
@@ -25,12 +25,20 @@ window.QT_DEMO = (function () {
   function inRange(d, s, e) { return d >= s && d <= e; }
   function lines(t) { return String(t || '').split('\n').filter(function (x) { return x.trim(); }); }
   return {
-    apiRange: function (s, e) { return wait({ notes: notes.filter(function (n) { return inRange(n.date, s, e); }), passages: passages.filter(function (p) { return inRange(p.date, s, e); }), stickers: placed.filter(function (x) { return inRange(x.date, s, e); }), library: library, hidden: hidden }); },
+    apiRange: function (s, e) { return wait({ notes: notes.filter(function (n) { return inRange(n.date, s, e); }), passages: passages.filter(function (p) { return inRange(p.date, s, e); }), stickers: placed.filter(function (x) { return inRange(x.date, s, e); }), library: library, hidden: hidden, sections: ['meditation', 'apply', 'prayer'] }); },
     apiSetHidden: function (src, hide) { hidden = hidden.filter(function (h) { return h !== src; }); if (hide) hidden.push(src); return wait(hidden.slice(), 200); },
     apiUploadSticker: function (f) { var item = { id: 'lib' + (++seq), name: f.name, url: 'data:' + f.type + ';base64,' + f.data }; library.push(item); return wait(item, 500); },
     apiPlaceSticker: function (x) { var it = Object.assign({ id: 'st' + (++seq) }, x); placed.push(it); return wait(it); },
     apiUpdateSticker: function (x) { placed.forEach(function (p) { if (p.id === x.id) Object.assign(p, x); }); return wait({ id: x.id }); },
     apiRemoveSticker: function (id) { placed = placed.filter(function (p) { return p.id !== id; }); library = library.filter(function (l) { return l.id !== id; }); return wait({ id: id }); },
+    apiEditNote: function (p) {
+      var n = notes.filter(function (x) { return x.id === p.id; })[0], b = bodies[p.id] = bodies[p.id] || { verse: '', meditation: [], apply: [], prayer: '' };
+      if (typeof p.verse === 'string') { n.verse = p.verse; b.verse = p.verse; }
+      if (typeof p.meditation === 'string') b.meditation = lines(p.meditation);
+      if (typeof p.apply === 'string') b.apply = lines(p.apply);
+      if (typeof p.prayer === 'string') b.prayer = p.prayer.trim();
+      return wait(n);
+    },
     apiNote: function (id) { var n = notes.filter(function (x) { return x.id === id; })[0]; return wait(Object.assign({}, n, { blocks: blocksOf(bodies[id]) })); },
     apiSave: function (p) {
       if (p.id) {

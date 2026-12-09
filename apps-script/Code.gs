@@ -40,7 +40,8 @@ function doPost(e) {
     var fns = {
       apiRange: apiRange, apiNote: apiNote, apiSave: apiSave, apiCreateInNotion: apiCreateInNotion,
       apiUploadSticker: apiUploadSticker, apiPlaceSticker: apiPlaceSticker,
-      apiUpdateSticker: apiUpdateSticker, apiRemoveSticker: apiRemoveSticker, apiSetHidden: apiSetHidden
+      apiUpdateSticker: apiUpdateSticker, apiRemoveSticker: apiRemoveSticker, apiSetHidden: apiSetHidden,
+      apiEditNote: apiEditNote
     };
     if (!Object.prototype.hasOwnProperty.call(fns, req.fn)) throw new Error('unknown function');
     var data = fns[req.fn].apply(null, [String(req.key || '')].concat(req.args || []));
@@ -68,8 +69,45 @@ function apiNote(key, id) {
   checkKey_(key);
   var page = notion_('get', '/pages/' + cleanId_(id));
   var note = noteSummary_(page);
-  note.blocks = readBlocks_(page.id, 0);
+  note.blocks = walk_(page.id).map(function (x) {
+    if (x.section) return { type: 'section', name: x.section };
+    if (x.divider) return { type: 'divider' };
+    var o = { type: x.block.type, text: x.text, checked: !!(x.block[x.block.type] || {}).checked };
+    if (x.editable) o.e = 1;
+    return o;
+  });
   return note;
+}
+
+/**
+ * 노트 고치기: 메모(Today's Word)와 묵상·적용·기도·노트 칸의 글을 통째로 바꿔요.
+ * p = { id, verse?, meditation?, apply?, prayer?, notes? } — 보낸 칸만 고쳐요.
+ * 바뀐 줄만 고치고(체크 표시·서식은 그대로), 새 줄은 그 자리에 넣고, 지운 줄은 휴지통으로.
+ */
+function apiEditNote(key, p) {
+  checkKey_(key);
+  p = p || {};
+  if (!p.id) throw new Error('고칠 노트가 없어요.');
+  var id = cleanId_(p.id);
+  var page = notion_('get', '/pages/' + id);
+  var verse = typeof p.verse === 'string' ? p.verse.trim() : null;
+  var oldVerse = plain_(page.properties[NOTE.verse]);
+  if (verse !== null && verse !== oldVerse) {
+    var props = {};
+    props[NOTE.verse] = { rich_text: rt_(verse) };
+    page = notion_('patch', '/pages/' + id, { properties: props });
+  }
+  var names = ['meditation', 'apply', 'prayer', 'notes'].filter(function (n) { return typeof p[n] === 'string'; });
+  if (verse !== null || names.length) {
+    var top = listChildren_(id);
+    var slots = slotsFrom_(id, top);
+    if (verse !== null && slots.labels.today && slots.quote && blockText_(slots.quote) !== verse) patchText_(slots.quote, verse || '본문을 읽고 마음에 닿은 구절을 옮겨 적어요');
+    if (names.length) {
+      var groups = groupUnits_(walk_(id, top), verse !== null ? verse : oldVerse);
+      names.forEach(function (n) { editSection_(id, slots, n, groups[n] || [], p[n]); });
+    }
+  }
+  return noteSummary_(notion_('get', '/pages/' + id));
 }
 
 /**
@@ -241,7 +279,7 @@ function loadRange_(start, end) {
       warn.push('QT 스티커를 읽지 못했어요. — ' + err.message);
     }
   }
-  return { notes: notes, passages: passages, stickers: stickers, library: library, hidden: hiddenList_(), warn: warn.join(' / ') };
+  return { notes: notes, passages: passages, stickers: stickers, library: library, hidden: hiddenList_(), sections: templateSections_(), warn: warn.join(' / ') };
 }
 
 function noteSummary_(page) {
@@ -360,18 +398,24 @@ function writeSections_(pageId, f, sec, fresh) {
     if (f.anchor) insertAfter_(f.anchor.parent, lastFilled_(f.anchor), paras); else tail = tail.concat(paras);
   }
   if (sec.apply.length) {
-    var items = sec.apply.slice();
-    if (f.todo) {
-      if (isTodoPlaceholder_(f.todo.block)) patchText_(f.todo.block, items.shift());
-      if (items.length) insertAfter_(f.todo.parent, lastOfType_(f.todo, 'to_do'), items.map(todoBlock_));
+    var items = sec.apply.slice(), labA = f.labels && f.labels.apply;
+    var todo = labA ? findIn_(labA, 'to_do') : f.todo;          // Apply 칸 안의 체크박스
+    if (todo) {
+      if (isTodoPlaceholder_(todo.block)) patchText_(todo.block, items.shift());
+      if (items.length) insertAfter_(todo.parent, lastOfType_(todo, 'to_do'), items.map(todoBlock_));
+    } else if (labA) {
+      insertAfter_(labA.parent, lastFilled_(labA), items.map(todoBlock_));
     } else {
       tail = tail.concat(items.map(todoBlock_));
     }
   }
   if (sec.prayer) {
-    if (f.callout) {
-      var old = blockText_(f.callout);
-      patchText_(f.callout, fresh || /^\s*주님,?\s*$/.test(old) || !old.trim() ? sec.prayer : old + '\n' + sec.prayer);
+    var labP = f.labels && f.labels.prayer, co = labP ? findIn_(labP, 'callout') : (f.callout ? { block: f.callout } : null);
+    if (co) {
+      var old = blockText_(co.block);
+      patchText_(co.block, fresh || /^\s*주님,?\s*$/.test(old) || !old.trim() ? sec.prayer : old + '\n' + sec.prayer);
+    } else if (labP) {
+      insertAfter_(labP.parent, lastFilled_(labP), [calloutBlock_(sec.prayer)]);
     } else {
       tail.push(calloutBlock_(sec.prayer));
     }
@@ -415,6 +459,13 @@ function lastOfType_(w, type) {
   for (var j = w.index + 1; j < w.siblings.length && w.siblings[j].type === type; j++) last = w.siblings[j].id;
   return last;
 }
+/** 라벨 그림 아래(다음 그림 전까지)에서 처음 나오는 그 종류의 블록 */
+function findIn_(w, type) {
+  for (var j = w.index + 1; j < w.siblings.length && w.siblings[j].type !== 'image'; j++) {
+    if (w.siblings[j].type === type) return { block: w.siblings[j], parent: w.parent, siblings: w.siblings, index: j };
+  }
+  return null;
+}
 function isTodoPlaceholder_(b) { return /^\s*(오늘 붙잡고 살아갈 한 가지)?\s*$/.test(blockText_(b)); }
 function imageLabel_(b) {
   var im = b.image || {}, url = (im.file && im.file.url) || (im.external && im.external.url) || '';
@@ -449,25 +500,122 @@ function placement_(s) {
 /* ------------------------------------------------------------------ blocks */
 
 /** 본문 블록을 글자로 (열/토글/콜아웃 안쪽까지 3단계) */
-function readBlocks_(id, depth) {
-  var out = [], cursor = null;
-  for (var i = 0; i < 10; i++) {
-    var res = notion_('get', '/blocks/' + id + '/children?page_size=100' + (cursor ? '&start_cursor=' + encodeURIComponent(cursor) : ''));
-    (res.results || []).forEach(function (b) {
-      var t = b.type, v = b[t] || {};
-      if (t === 'divider') { out.push({ type: 'divider' }); return; }
-      if (t === 'image') { var lab = imageLabel_(b); if (lab) out.push({ type: 'section', name: lab }); return; }
+/**
+ * 노트 본문을 위에서 아래로 한 줄로 펼쳐요. 라벨 그림은 칸 표시(section)가 되고,
+ * 2단(column) 다음에 오는 페이지 아래쪽 글은 '노트' 칸이에요.
+ * editable = 위젯에서 고칠 수 있는 글 (페이지나 2단 안에 바로 있는, 하위 블록 없는 글 블록)
+ */
+var EDIT_TYPES = ['paragraph', 'to_do', 'bulleted_list_item', 'numbered_list_item', 'quote', 'callout', 'heading_1', 'heading_2', 'heading_3'];
+var PLACEHOLDERS = [/^본문을 읽고 마음에 닿은 구절을 옮겨 적어요$/, /^하나님은 어떤 분이신가요/, /^오늘 붙잡고 살아갈 한 가지$/, /^주님,?$/];
+function walk_(pageId, top) {
+  var out = [];
+  function go(parentId, list, depth, nested) {
+    list.forEach(function (b, i) {
+      var t = b.type;
+      if (t === 'divider') { out.push({ divider: true }); return; }
+      if (t === 'image') { var lab = imageLabel_(b); if (lab) out.push({ section: lab }); return; }
+      var v = b[t] || {};
       if (v.rich_text) {
-        var text = v.rich_text.map(function (x) { return x.plain_text || (x.text && x.text.content) || ''; }).join('');
-        if (text) out.push({ type: t, text: text, checked: !!v.checked });
+        var text = blockText_(b);
+        if (text) out.push({ block: b, text: text, parent: parentId, siblings: list, index: i, editable: !nested && !b.has_children && EDIT_TYPES.indexOf(t) >= 0 });
       }
       var into = ['column_list', 'column', 'toggle', 'callout', 'quote', 'synced_block', 'bulleted_list_item', 'numbered_list_item'];
-      if (b.has_children && depth < 3 && into.indexOf(t) >= 0) out = out.concat(readBlocks_(b.id, depth + 1));
+      if (b.has_children && depth < 3 && into.indexOf(t) >= 0) {
+        go(b.id, listChildren_(b.id), depth + 1, nested || (t !== 'column_list' && t !== 'column'));
+      }
+      if (t === 'column_list' && depth === 0) out.push({ section: 'notes' });
     });
-    if (!res.has_more) break;
-    cursor = res.next_cursor;
   }
+  go(pageId, top || listChildren_(pageId), 0, false);
   return out;
+}
+/** 위젯의 상세 보기와 똑같은 규칙으로 칸별 '고칠 수 있는 글'을 모아요 */
+function groupUnits_(entries, verse) {
+  var cur = 'notes', out = { today: [], meditation: [], apply: [], prayer: [], notes: [] };
+  var marked = entries.some(function (x) { return x.section; });
+  verse = String(verse || '').trim();
+  entries.forEach(function (x) {
+    if (x.section) { cur = x.section; return; }
+    if (x.divider) return;
+    var t = x.text.trim(), type = x.block.type;
+    if (!t || PLACEHOLDERS.some(function (r) { return r.test(t); })) return;
+    if (type === 'quote' && verse && t === verse) return;
+    var k = marked ? cur : (type === 'to_do' ? 'apply' : type === 'callout' ? 'prayer' : type === 'quote' ? 'today' : 'meditation');
+    if (x.editable && out[k]) out[k].push(x);
+  });
+  return out;
+}
+/** 한 칸 고치기: 원래 줄과 새 줄을 맞춰 보고(LCS) 바뀐 것만 고쳐요 */
+function editSection_(pageId, slots, name, units, text) {
+  text = String(text || '');
+  var lines = text.split(/\r?\n/).map(function (l) { return l.replace(/\s+$/, ''); }).filter(function (l) { return l.trim(); });
+  // 기도 콜아웃처럼 한 블록뿐이면 여러 줄을 그 블록에 그대로
+  if (units.length === 1 && /^(callout|quote)$/.test(units[0].block.type)) {
+    var whole = text.trim();
+    if (whole !== units[0].text.trim()) patchText_(units[0].block, whole || (name === 'prayer' ? '주님,' : ''));
+    return;
+  }
+  if (!units.length) {
+    if (!lines.length) return;
+    var sec = { verse: '', meditation: [], apply: [], prayer: '' };
+    if (name === 'prayer') sec.prayer = lines.join('\n');
+    else if (name === 'apply') sec.apply = lines;
+    else if (name === 'meditation') sec.meditation = lines;
+    else { appendBlocks_(pageId, lines.map(paraBlock_)); return; }
+    writeSections_(pageId, slots, sec, false);
+    return;
+  }
+  var olds = units.map(function (u) { return u.text.replace(/\s+$/, ''); });
+  var n = olds.length, m = lines.length, L = [], a, b;
+  for (a = 0; a <= n; a++) { L.push([]); for (b = 0; b <= m; b++) L[a].push(0); }
+  for (a = n - 1; a >= 0; a--) for (b = m - 1; b >= 0; b--) L[a][b] = olds[a] === lines[b] ? L[a + 1][b + 1] + 1 : Math.max(L[a + 1][b], L[a][b + 1]);
+  var runs = [], ro = [], rn = [], keep = [];
+  a = 0; b = 0;
+  while (a < n || b < m) {
+    if (a < n && b < m && olds[a] === lines[b]) { runs.push({ old: ro, add: rn, then: units[a] }); ro = []; rn = []; a++; b++; }
+    else if (b < m && (a >= n || L[a][b + 1] >= L[a + 1][b])) { rn.push(lines[b]); b++; }
+    else { ro.push(units[a]); a++; }
+  }
+  runs.push({ old: ro, add: rn, then: null });
+  var prev = null, newType = name === 'apply' ? todoBlock_ : paraBlock_;
+  var toTrash = [];
+  runs.forEach(function (r) {
+    var k = Math.min(r.old.length, r.add.length);
+    for (var i = 0; i < k; i++) { patchText_(r.old[i].block, r.add[i]); prev = r.old[i]; }
+    var extra = r.add.slice(k);
+    if (extra.length) {
+      var anchor = prev || r.old[0] || r.then;
+      var after = prev ? prev.block.id : (anchor.index > 0 ? anchor.siblings[anchor.index - 1].id : anchor.block.id);
+      insertAfter_(anchor.parent, after, extra.map(newType));
+    }
+    r.old.slice(k).forEach(function (u) { toTrash.push(u); });
+    if (r.then) prev = r.then;
+  });
+  // 적용 칸을 다 지우면 체크박스 한 개는 빈 칸으로 남겨요 (템플릿 모양 유지)
+  if (name === 'apply' && toTrash.length === units.length && !lines.length) { patchText_(toTrash[0].block, ''); toTrash.shift(); }
+  toTrash.forEach(function (u) { notion_('delete', '/blocks/' + u.block.id); });
+}
+
+/** 'QT 노트' 템플릿에 남아 있는 칸 (라벨 그림 기준). 노션에서 템플릿을 고치면 몇 분 안에 위젯도 따라가요 */
+function templateSections_() {
+  var c = conf_();
+  if (!c.templateId) return null;
+  var cache = CacheService.getScriptCache(), hit = cache.get('tpl_sections_' + c.templateId);
+  if (hit) return hit === '-' ? null : JSON.parse(hit);
+  var found = null;
+  try {
+    var list = [], any = false;
+    walk_(cleanId_(c.templateId)).forEach(function (x) {
+      if (!x.section || x.section === 'notes') return;
+      any = true;
+      if (x.section !== 'today' && list.indexOf(x.section) < 0) list.push(x.section);
+    });
+    found = any ? list : null;   // 라벨 그림이 하나도 없으면(못 읽으면) 네 칸 모두
+  } catch (err) {
+    found = null;
+  }
+  cache.put('tpl_sections_' + c.templateId, found ? JSON.stringify(found) : '-', 180);
+  return found;
 }
 
 function quoteBlock_(text) {

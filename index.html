@@ -55,6 +55,19 @@ button{font:inherit;color:inherit}
 [data-theme=dark] .btn.primary{background:#7A8058;border-color:#7A8058}
 [data-theme=dark] .btn.primary:hover{background:#868C63}
 .theme-btn{font-size:15px}
+/* 복사할 때 칸 제목·체크 표시는 빼고 글만 */
+.label,.tabs,.ck,.close{-webkit-user-select:none;user-select:none}
+.ro-note{margin:4px 2px 0;font:300 11.5px var(--sans);color:var(--muted)}
+.editing .sec{margin-bottom:14px}
+/* share */
+.share{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;padding:18px;background:var(--overlay);border-radius:inherit}
+.share[hidden]{display:none}
+.share-card{width:min(460px,100%);max-height:100%;display:flex;flex-direction:column;gap:10px;background:var(--book);background-image:var(--noise);border-radius:8px;padding:18px 18px 14px;box-shadow:0 14px 40px rgba(0,0,0,.28)}
+.share-head{display:flex;align-items:baseline;gap:8px}
+.share-head b{font:600 28px/1 var(--script);color:var(--ink)}
+.share-head small{font:300 12px var(--sans);color:var(--soft)}
+.share textarea{flex:1;min-height:220px;max-height:52vh;width:100%;resize:vertical;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);padding:10px 12px;font:400 14px/1.6 var(--sans);outline:none}
+.share-btns{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
 /* ---------- header ---------- */
 .top{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
 .month{position:relative;padding:2px 10px 0 4px}
@@ -69,6 +82,7 @@ button{font:inherit;color:inherit}
 .btn.primary{background:var(--olive);border-color:var(--olive);color:#F6F3EA}
 .btn.primary:hover{background:#5E6343}
 .btn[disabled]{opacity:.55;cursor:default}
+.btn[hidden]{display:none}
 .status{font:300 12px var(--sans);color:var(--muted);min-height:16px;margin-right:6px}
 
 /* ---------- 2-week calendar (image 4 feel) ---------- */
@@ -400,6 +414,7 @@ function index(data){
   (data.stickers||[]).forEach(function(s){ if(s.date) (stickers[s.date]=stickers[s.date]||[]).push(s); });
   if(data.library) state.lib=data.library;
   if(Array.isArray(data.hidden)) state.hidden=data.hidden;
+  if('sections' in data) state.sections=data.sections;
   return { notes:notes, passages:passages, stickers:stickers, warn:data.warn };
 }
 function load(force){
@@ -484,17 +499,31 @@ function leftPage(title,date,inner,extra){
 function label(t,sub,tape){ return '<span class="label"><span class="tape-deco '+(tape||'t-cream')+'"></span>'+t+(sub?'<small>'+sub+'</small>':'')+'</span>'; }
 
 var PLACEHOLDERS=[/^본문을 읽고 마음에 닿은 구절을 옮겨 적어요$/,/^하나님은 어떤 분이신가요/,/^오늘 붙잡고 살아갈 한 가지$/,/^주님,?$/];
-function sectionInputs(pre){
-  return '<div class="sec">'+label('meditation','묵상','t-cream')+
-      '<div class="lined"><textarea id="'+pre+'Med" class="ta-med" placeholder="하나님은 어떤 분이신가요? 오늘 본문이 나에게 하시는 말씀은?"></textarea></div></div>'+
-    '<div class="sec">'+label('apply','적용','t-sage')+
-      '<div class="lined"><textarea id="'+pre+'App" class="ta-app" placeholder="오늘 붙잡고 살아갈 한 가지 (한 줄에 하나씩, 노션에선 체크박스)"></textarea></div></div>'+
-    '<div class="sec">'+label('prayer','기도','t-gingham')+
-      '<div class="pray"><textarea id="'+pre+'Pray" placeholder="주님,"></textarea></div></div>';
+var SECS={
+  meditation:{ key:'Med', lab:'meditation', sub:'묵상', tape:'t-cream', box:'lined', cls:'ta-med', ph:'하나님은 어떤 분이신가요? 오늘 본문이 나에게 하시는 말씀은?' },
+  apply:{ key:'App', lab:'apply', sub:'적용', tape:'t-sage', box:'lined', cls:'ta-app', ph:'오늘 붙잡고 살아갈 한 가지 (한 줄에 하나씩, 노션에선 체크박스)' },
+  prayer:{ key:'Pray', lab:'prayer', sub:'기도', tape:'t-gingham', box:'pray', cls:'', ph:'주님,' },
+  notes:{ key:'Notes', lab:'notes', sub:'노트', tape:'t-cream', box:'lined', cls:'ta-app', ph:'' }
+};
+var SEC_ORDER=['meditation','apply','prayer','notes'];
+/* 노션 'QT 노트' 템플릿에 남아 있는 칸만 (템플릿에서 지운 칸은 위젯에서도 숨겨요) */
+function enabledSecs(){
+  var all=['meditation','apply','prayer'];
+  return Array.isArray(state.sections)?all.filter(function(k){ return state.sections.indexOf(k)>=0; }):all;
+}
+function sectionInputs(pre,list,values,notes){
+  list=list||enabledSecs(); values=values||{}; notes=notes||{};
+  return list.map(function(k){
+    var d=SECS[k], v=values[k]||'';
+    return '<div class="sec">'+label(d.lab,d.sub,d.tape)+
+      '<div class="'+d.box+'"><textarea id="'+pre+d.key+'"'+(d.cls?' class="'+d.cls+'"':'')+' placeholder="'+esc(d.ph)+'">'+esc(v)+'</textarea></div>'+
+      (notes[k]?'<p class="ro-note">'+esc(notes[k])+'</p>':'')+'</div>';
+  }).join('');
 }
 function sectionValues(pre){
-  var v=function(id){ var el=$(pre+id); return el?el.value:''; };
-  return { meditation:v('Med'), apply:v('App'), prayer:v('Pray') };
+  var out={};
+  SEC_ORDER.forEach(function(k){ var el=$(pre+SECS[k].key); out[k]=el?el.value:''; });
+  return out;
 }
 function hasText(p){ return !!((p.verse||'').trim()||(p.meditation||'').trim()||(p.apply||'').trim()||(p.prayer||'').trim()); }
 
@@ -553,24 +582,26 @@ function openDetail(date,idx){
       (n.title?'<div class="ref">'+esc(n.title)+'</div>':''),tabs)+
     '<section class="pg right"><div id="body"><p class="empty" style="font:400 18px var(--hand);color:var(--muted)">불러오는 중…</p></div>'+
       '<div class="addbox" id="addbox" hidden>'+sectionInputs('m')+'</div></section>'+
-    '<div class="bar"><a class="btn" href="'+esc(n.url||'#')+'" target="_blank" rel="noopener">노션에서 열기 ↗</a>'+
-      '<button class="btn" id="bEditVerse">메모 고치기</button>'+
-      '<button class="btn primary" id="bMore">✎ 이어 쓰기</button></div>');
+    '<div class="bar"><a class="btn" id="bOpen" href="'+esc(n.url||'#')+'" target="_blank" rel="noopener">노션에서 열기 ↗</a>'+
+      '<button class="btn" id="bShare">공유</button>'+
+      '<button class="btn" id="bEdit">고치기</button>'+
+      '<button class="btn" id="bCancel" hidden>취소</button>'+
+      '<button class="btn primary" id="bMore">✎ 이어 쓰기</button></div>'+
+    '<div class="share" id="sharePanel" hidden></div>');
   [].forEach.call($('book').querySelectorAll('.tabs button'),function(t){ t.onclick=function(){ openDetail(date,+t.dataset.i); }; });
   $('bMore').onclick=function(){
+    if(state.current.editing){ saveEdit(); return; }
     var box=$('addbox');
-    if(box.hidden){ box.hidden=false; $('mMed').focus(); box.scrollIntoView({block:'nearest'}); this.textContent='저장'; return; }
+    if(box.hidden){ box.hidden=false; var first=box.querySelector('textarea'); if(first) first.focus(); box.scrollIntoView({block:'nearest'}); this.textContent='저장'; return; }
     saveMore();
   };
-  $('bEditVerse').onclick=function(){
-    var cur=state.current, holder=$('vText');
-    if(holder.tagName==='TEXTAREA'){ saveVerse(holder.value); return; }
-    var ta=document.createElement('textarea'); ta.className='say'; ta.id='vText'; ta.rows=5; ta.value=cur.note.verse||'';
-    holder.replaceWith(ta); ta.focus(); this.textContent='메모 저장';
-  };
+  $('bEdit').onclick=startEdit;
+  $('bCancel').onclick=function(){ openDetail(date,idx); };
+  $('bShare').onclick=openShare;
   call('apiNote',n.id).then(function(full){
     if(!state.current||state.current.note!==n) return;
-    $('body').innerHTML=detailBody(full.blocks||[]);
+    state.current.blocks=full.blocks||[];
+    $('body').innerHTML=detailBody(state.current.blocks);
   }).catch(function(err){ var el=$('body'); if(el) el.innerHTML='<p class="empty">'+esc(friendly(err))+'</p>'; });
 }
 /* split the note into the template's sections using the label pictures (Meditation / Apply / Prayer) */
@@ -596,9 +627,9 @@ function linesHTML(list){
     var t=esc(b.text);
     if(b.type==='quote') return '<p class="q">'+t+'</p>';
     if(/^heading/.test(b.type)) return '<p class="h">'+t+'</p>';
-    if(b.type==='bulleted_list_item') return '<p>• '+t+'</p>';
-    if(b.type==='numbered_list_item') return '<p>· '+t+'</p>';
-    if(b.type==='to_do') return '<p>'+(b.checked?'☑ ':'☐ ')+t+'</p>';
+    if(b.type==='bulleted_list_item') return '<p><span class="ck">• </span>'+t+'</p>';
+    if(b.type==='numbered_list_item') return '<p><span class="ck">· </span>'+t+'</p>';
+    if(b.type==='to_do') return '<p><span class="ck">'+(b.checked?'☑ ':'☐ ')+'</span>'+t+'</p>';
     return '<p>'+t+'</p>';
   }).join('');
 }
@@ -620,11 +651,87 @@ function saveMore(){
     toast('이어 썼어요 ✎'); openDetail(cur.date,cur.idx);
   }).catch(function(err){ btn.disabled=false; btn.textContent='저장'; toast(friendly(err)); });
 }
-function saveVerse(v){
-  var cur=state.current, btn=$('bEditVerse'); btn.disabled=true; btn.textContent='저장 중…';
-  call('apiSave',{ id:cur.note.id, verse:v.trim() }).then(function(note){
-    addNote(Object.assign({},cur.note,note,{verse:v.trim()})); render(range()); toast('메모를 고쳤어요'); openDetail(cur.date,cur.idx);
-  }).catch(function(err){ btn.disabled=false; btn.textContent='메모 저장'; toast(friendly(err)); });
+/* ---------- 고치기: 왼쪽 메모 + 오른쪽 칸 전부 ---------- */
+function editTexts(){
+  var cur=state.current, verse=(cur.note.verse||'').trim(), s=sectionsOf(cur.blocks||[],verse);
+  var marked=(cur.blocks||[]).some(function(b){ return b.type==='section'&&b.name!=='notes'; });
+  var has=function(k){ return (cur.blocks||[]).some(function(b){ return b.type==='section'&&b.name===k; }); };
+  var list=SEC_ORDER.filter(function(k){
+    if(k==='notes') return s.notes.some(function(b){ return b.e; });
+    return marked?has(k):(enabledSecs().indexOf(k)>=0||s[k].length);
+  });
+  var values={}, ro={};
+  list.forEach(function(k){
+    values[k]=s[k].filter(function(b){ return b.e; }).map(function(b){ return b.text; }).join('\n');
+    var locked=s[k].filter(function(b){ return !b.e&&b.type!=='divider'; }).length;
+    if(locked) ro[k]='노션에서 꾸민 블록 '+locked+'개(토글 등)는 노션에서 고쳐 주세요';
+  });
+  return { list:list, values:values, ro:ro };
+}
+function startEdit(){
+  var cur=state.current;
+  if(!cur.blocks){ toast('노트를 불러오는 중이에요'); return; }
+  var t=editTexts(); cur.editing=t;
+  var holder=$('vText'), ta=document.createElement('textarea');
+  ta.className='say'; ta.id='vText'; ta.rows=5; ta.placeholder='본문을 읽고 마음에 닿은 구절을 옮겨 적어요'; ta.value=cur.note.verse||'';
+  holder.replaceWith(ta);
+  $('body').innerHTML='<div class="editing">'+sectionInputs('e',t.list,t.values,t.ro)+'</div>';
+  $('addbox').hidden=true; $('bEdit').hidden=true; $('bShare').hidden=true; $('bOpen').hidden=true; $('bCancel').hidden=false;
+  $('bMore').textContent='저장';
+  ta.focus();
+}
+function normLines(v){ return String(v||'').split(/\r?\n/).map(function(l){ return l.replace(/\s+$/,''); }).filter(function(l){ return l.trim(); }).join('\n'); }
+function saveEdit(){
+  var cur=state.current, t=cur.editing, p={ id:cur.note.id }, changed=false;
+  var v=$('vText').value.trim();
+  if(v!==(cur.note.verse||'').trim()){ p.verse=v; changed=true; }
+  var vals=sectionValues('e');
+  t.list.forEach(function(k){
+    var now=vals[k], was=t.values[k]||'';
+    var same=k==='prayer'?now.trim()===was.trim():normLines(now)===normLines(was);
+    if(!same){ p[k]=now; changed=true; }
+  });
+  if(!changed){ toast('바뀐 내용이 없어요'); openDetail(cur.date,cur.idx); return; }
+  var btn=$('bMore'); btn.disabled=true; btn.textContent='저장 중…';
+  call('apiEditNote',p).then(function(note){
+    addNote(Object.assign({},cur.note,note||{},p.verse!==undefined?{verse:p.verse}:{}));
+    render(range()); toast('고쳤어요 ✎'); openDetail(cur.date,cur.idx);
+  }).catch(function(err){ btn.disabled=false; btn.textContent='저장'; toast(friendly(err)); });
+}
+
+/* ---------- 공유: 본문 · 핵심 구절 · 묵상 · 적용 · 기도 (칸 제목 없이 글만) ---------- */
+function shareTextOf(){
+  var cur=state.current, n=cur.note, verse=(n.verse||'').trim(), s=sectionsOf(cur.blocks||[],verse);
+  var txt=function(list){ return list.filter(function(b){ return b.type!=='divider'; }).map(function(b){ return b.text.trim(); }).filter(Boolean).join('\n'); };
+  return [ (n.title||'').trim(), verse, txt(s.meditation), txt(s.apply), txt(s.prayer) ].filter(Boolean).join('\n\n');
+}
+function openShare(){
+  var cur=state.current;
+  if(!cur.blocks){ toast('노트를 불러오는 중이에요'); return; }
+  var canShare=!!navigator.share, panel=$('sharePanel');
+  panel.innerHTML='<div class="share-card" role="dialog" aria-label="공유">'+
+    '<div class="share-head"><b>share</b><small>보낼 글이에요. 고쳐서 보낼 수도 있어요</small></div>'+
+    '<textarea id="shareText">'+esc(shareTextOf())+'</textarea>'+
+    '<div class="share-btns"><button class="btn" id="sClose">닫기</button>'+
+      (canShare?'<button class="btn" id="sSend">공유하기</button>':'')+
+      '<button class="btn primary" id="sCopy">복사하기</button></div></div>';
+  panel.hidden=false;
+  panel.onclick=function(e){ if(e.target===panel) panel.hidden=true; };
+  $('sClose').onclick=function(){ panel.hidden=true; };
+  $('sCopy').onclick=function(){ copyText($('shareText')); };
+  if(canShare) $('sSend').onclick=function(){
+    navigator.share({ text:$('shareText').value }).catch(function(err){ if(err&&err.name!=='AbortError') copyText($('shareText')); });
+  };
+}
+function copyText(ta){
+  var text=ta.value;
+  var legacy=function(){
+    ta.focus(); ta.select(); try{ ta.setSelectionRange(0,text.length); }catch(e){}
+    var ok=false; try{ ok=document.execCommand('copy'); }catch(e){}
+    toast(ok?'복사했어요 📋':'글이 선택됐어요. 길게 눌러 복사해 주세요');
+  };
+  if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function(){ toast('복사했어요 📋'); },legacy);
+  else legacy();
 }
 
 /* ---------- stickers ---------- */
@@ -833,7 +940,7 @@ function removeSticker(id){
 function keepCache(){
   if(!API) return; var r=range(), b=bucket(); if(!b) return;
   var flat=function(m){ return [].concat.apply([],Object.keys(m||{}).map(function(k){ return m[k]; })); };
-  store(r.start+'_'+r.end,{ notes:flat(b.notes), passages:flat(b.passages).filter(Boolean), stickers:flat(b.stickers).filter(function(s){ return String(s.id).indexOf('tmp')!==0; }), library:state.lib, hidden:state.hidden||[] });
+  store(r.start+'_'+r.end,{ notes:flat(b.notes), passages:flat(b.passages).filter(Boolean), stickers:flat(b.stickers).filter(function(s){ return String(s.id).indexOf('tmp')!==0; }), library:state.lib, hidden:state.hidden||[], sections:state.sections });
 }
 
 /* upload */
@@ -888,7 +995,7 @@ $('grid').addEventListener('click',function(e){
 });
 $('overlay').addEventListener('click',function(e){ if(e.target===this) closeBook(); });
 document.addEventListener('keydown',function(e){
-  if(e.key==='Escape'){ if(!$('overlay').hidden) closeBook(); else if(state.sel) select(null); else if(state.deco) setDeco(false); return; }
+  if(e.key==='Escape'){ var sp=$('sharePanel'); if(sp&&!sp.hidden){ sp.hidden=true; return; } if(!$('overlay').hidden) closeBook(); else if(state.sel) select(null); else if(state.deco) setDeco(false); return; }
   if(state.deco&&state.sel&&(e.key==='Delete'||e.key==='Backspace')&&!/INPUT|TEXTAREA/.test(e.target.tagName)){ e.preventDefault(); removeSticker(state.sel); }
 });
 $('prev').onclick=function(){ state.start=addDays(state.start,-14); load(); };
