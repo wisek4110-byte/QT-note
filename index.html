@@ -201,6 +201,18 @@ body.deco .toast{bottom:150px}
 .tabs{position:relative;z-index:1;display:flex;gap:6px;margin:0 0 6px 8px;flex-wrap:wrap}
 .tabs button{border:none;cursor:pointer;padding:3px 10px;font:500 11.5px var(--sans);color:var(--paper-ink);opacity:.55}
 .tabs button.on{opacity:1}
+.tabs button.add-note{opacity:1;background:transparent;border:1px dashed rgba(63,67,54,.4);border-radius:999px;color:var(--paper-ink)}
+.tabs button.add-note:hover{border-style:solid}
+/* 두 번째 메모 */
+.bigmemo.second{width:72%;margin:16px 4% 6px auto;transform:rotate(1.8deg)}
+.bigmemo.second .say{min-height:92px;font-size:20px;padding:24px 18px 16px 20px}
+.add-memo{display:block;margin:6px auto 0;border:1px dashed var(--line);background:transparent;border-radius:999px;padding:5px 14px;font:500 12px var(--sans);color:var(--soft);cursor:pointer}
+.add-memo:hover{border-color:var(--olive);color:var(--olive)}
+/* 같은 날 노트 넘기기 */
+.pager{flex:none;display:flex;align-items:center;justify-content:center;gap:4px;margin-top:8px;font:500 11px var(--sans);color:var(--soft);-webkit-user-select:none;user-select:none}
+.pager button{width:24px;height:24px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--soft);cursor:pointer;font-size:13px;line-height:1;padding:0}
+.pager button:hover{border-color:var(--olive);color:var(--olive)}
+.pager b{font-weight:500;min-width:28px;text-align:center}
 .bigmemo{position:relative;z-index:1;width:86%;margin:22px auto 10px;transform:rotate(-1.6deg);filter:drop-shadow(0 2px 2px rgba(58,59,44,.16)) drop-shadow(0 8px 12px rgba(58,59,44,.10))}
 .bigmemo .paper{position:absolute;inset:0;background-color:var(--bg);background-image:var(--noise),var(--grid,none);background-size:180px 180px,18px 18px,18px 18px}
 .bigmemo .tape{position:absolute;top:-11px;left:50%;width:42%;height:22px;transform:translateX(-50%) rotate(-3deg);z-index:2}
@@ -437,12 +449,13 @@ function showNotice(msg,retry){
 function bucket(){ var r=range(); return state.cache[r.start+'_'+r.end]; }
 
 /* ---------- render calendar ---------- */
+function flipOf(date,count){ var k=(state.flip||{})[date]||0; return Math.max(0,Math.min(count-1,k)); }
 function memoHTML(n,date,extra){
-  var L=look(date+(extra||'')), text=n.verse||n.title||'묵상 기록';
+  var L=look(date+(extra||'')), text=n.verse||n.title||'묵상 기록', back=extra==='b';
   var ref=(n.verse&&n.title)?'<span class="ref">— '+esc(n.title)+'</span>':'';
-  return '<span class="memo '+L.v+(extra?' back':'')+'" style="--rot:'+L.rot+'deg;--trot:'+L.trot+'deg;--torn:'+L.torn+'">'+
+  return '<span class="memo '+L.v+(back?' back':'')+'" style="--rot:'+L.rot+'deg;--trot:'+L.trot+'deg;--torn:'+L.torn+'">'+
     '<span class="paper"></span><span class="tape '+L.t+'"></span><span class="tape2 t-cream"></span>'+
-    (extra?'':'<span class="txt">'+esc(text)+'</span>'+ref)+'</span>';
+    (back?'':'<span class="txt">'+esc(text)+'</span>'+ref)+'</span>';
 }
 function render(r){
   var a=r.startDate, z=addDays(a,13);
@@ -458,7 +471,9 @@ function render(r){
       '<span class="dow">'+DOWE[wd]+'</span>'+(p?'<span class="psg">'+esc(p.title)+'</span>':'')+'</div>'+
       '<div class="body">'+(p?'<span class="psg-m">📖 '+esc(p.title)+'</span>':'');
     if(notes.length){
-      html+='<div class="stack">'+(notes.length>1?memoHTML(notes[1],ds,'b'):'')+memoHTML(notes[0],ds)+(notes.length>1?'<span class="more">+'+(notes.length-1)+'</span>':'')+'</div>';
+      var k=flipOf(ds,notes.length);
+      html+='<div class="stack">'+memoHTML(notes[k],ds,k?'#'+k:'')+'</div>'+
+        (notes.length>1?'<div class="pager"><button data-flip="-1" aria-label="이전 노트">‹</button><b>'+(k+1)+'/'+notes.length+'</b><button data-flip="1" aria-label="다음 노트">›</button></div>':'');
     } else {
       html+='<span class="add">+ 기록하기</span>';
     }
@@ -487,10 +502,10 @@ if(document.fonts&&document.fonts.ready) document.fonts.ready.then(function(){ f
 
 /* ---------- journal modal ---------- */
 function openBook(html){ $('book').innerHTML='<button class="close" aria-label="닫기">×</button>'+html; $('overlay').hidden=false; $('book').querySelector('.close').onclick=closeBook; }
-function closeBook(){ $('overlay').hidden=true; $('book').innerHTML=''; state.current=null; }
-function bigMemo(date,inner){
+function closeBook(){ var cur=state.current; $('overlay').hidden=true; $('book').innerHTML=''; state.current=null; if(cur&&cur.mode==='detail') render(range()); }
+function bigMemo(date,inner,cls){
   var L=look(date);
-  return '<div class="bigmemo '+L.v+'"><span class="paper"'+(L.v==='v-kraft'?' style="clip-path:'+L.torn+'"':'')+'></span><span class="tape '+L.t+'"></span><span class="tape2 t-cream"></span>'+inner+'</div>';
+  return '<div class="bigmemo '+L.v+(cls?' '+cls:'')+'"><span class="paper"'+(L.v==='v-kraft'?' style="clip-path:'+L.torn+'"':'')+'></span><span class="tape '+L.t+'"></span><span class="tape2 t-cream"></span>'+inner+'</div>';
 }
 function leftPage(title,date,inner,extra){
   return '<section class="pg left"><span class="kraftbg" style="--tornwide:'+torn(hash(date)+7,10,5)+'"></span>'+
@@ -525,14 +540,28 @@ function sectionValues(pre){
   SEC_ORDER.forEach(function(k){ var el=$(pre+SECS[k].key); out[k]=el?el.value:''; });
   return out;
 }
-function hasText(p){ return !!((p.verse||'').trim()||(p.meditation||'').trim()||(p.apply||'').trim()||(p.prayer||'').trim()); }
+function memoKey(date,slot){ return date+(slot?'#'+slot:''); }
+function memo2HTML(key,inner){ return bigMemo(key+'~2',inner,'second'); }
+/* '＋ 메모 한 장 더' → 두 번째 메모지 (노션에선 Today's Word 의 두 번째 인용) */
+function memo2Slot(key,id,value,show){
+  if(!show) return '<button class="add-memo" type="button" data-memo2="'+id+'" data-key="'+esc(key)+'">＋ 메모 한 장 더</button>';
+  return memo2HTML(key,'<textarea class="say" id="'+id+'" rows="3" placeholder="또 마음에 닿은 구절 (비우면 빠져요)">'+esc(value||'')+'</textarea>');
+}
+document.addEventListener('click',function(e){
+  var b=e.target.closest('.add-memo'); if(!b) return;
+  var wrap=document.createElement('div'); wrap.innerHTML=memo2Slot(b.dataset.key,b.dataset.memo2,'',true);
+  var el=wrap.firstChild; b.replaceWith(el); el.querySelector('textarea').focus();
+});
+function hasText(p){ return !!((p.verse||'').trim()||(p.verse2||'').trim()||(p.meditation||'').trim()||(p.apply||'').trim()||(p.prayer||'').trim()); }
 
-function openWrite(date){
-  var b=bucket()||{passages:{}}, p=b.passages[date];
-  state.current={mode:'write',date:date,passage:p||null};
+function openWrite(date,opt){
+  opt=opt||{};
+  var b=bucket()||{passages:{},notes:{}}, slot=opt.extra?((b.notes&&b.notes[date])||[]).length:0, p=opt.extra?null:b.passages[date], key=memoKey(date,slot);
+  state.current={mode:'write',date:date,passage:p||null,slot:slot};
   openBook(
-    leftPage('<span class="chip">📖 <input id="fTitle" value="'+esc(p?p.title:'')+'" placeholder="본문 (예: 신 13:1-18)"></span>',date,
-      bigMemo(date,'<textarea class="say" id="fVerse" rows="5" placeholder="본문을 읽고 마음에 닿은 구절을 옮겨 적어요. 이 메모가 달력에 붙어요."></textarea>'))+
+    leftPage('<span class="chip">📖 <input id="fTitle" value="'+esc(p?p.title:'')+'" placeholder="'+(opt.extra?'제목 (예: 시 23편, 개인 묵상)':'본문 (예: 신 13:1-18)')+'"></span>',date,
+      bigMemo(key,'<textarea class="say" id="fVerse" rows="5" placeholder="본문을 읽고 마음에 닿은 구절을 옮겨 적어요. 이 메모가 달력에 붙어요."></textarea>')+
+      memo2Slot(key,'fVerse2','',false))+
     '<section class="pg right">'+sectionInputs('f')+'</section>'+
     '<div class="bar"><span class="hint">노션 묵상노트에 ‘QT 노트’ 템플릿 칸 그대로 저장돼요</span>'+
       '<span id="nlink"><button class="btn" id="bNotion">노션에서 쓰기 ↗</button></span>'+
@@ -543,21 +572,23 @@ function openWrite(date){
 }
 function payloadFromForm(){
   var cur=state.current, sec=sectionValues('f');
-  return { date:cur.date, title:($('fTitle').value||'').trim()||(cur.passage?cur.passage.title:'묵상'), verse:($('fVerse').value||'').trim(),
-    meditation:sec.meditation, apply:sec.apply, prayer:sec.prayer, passageId:cur.passage?cur.passage.id:null };
+  var v1=($('fVerse').value||'').trim(), v2=$('fVerse2')?($('fVerse2').value||'').trim():'';
+  if(!v1&&v2){ v1=v2; v2=''; }
+  return { date:cur.date, title:($('fTitle').value||'').trim()||(cur.passage?cur.passage.title:'묵상'), verse:v1, verse2:v2,
+    meditation:sec.meditation, apply:sec.apply, prayer:sec.prayer, passageId:cur.passage?cur.passage.id:null, slot:cur.slot||0 };
 }
 function saveNew(){
   var p=payloadFromForm();
   if(!hasText(p)){ toast('메모나 묵상을 한 줄이라도 적어 주세요'); return; }
   var btn=$('bSave'); btn.disabled=true; btn.textContent='붙이는 중…';
   call('apiSave',p).then(function(note){
-    addNote(note); closeBook(); render(range()); pop(note.date); toast('메모를 붙였어요 📌');
+    addNote(note); showNote(note); closeBook(); render(range()); pop(note.date); toast('메모를 붙였어요 📌');
   }).catch(function(err){ btn.disabled=false; btn.textContent='메모 붙이기 📌'; toast(friendly(err)); });
 }
 function createInNotion(){
   var p=payloadFromForm(), btn=$('bNotion'); btn.disabled=true; btn.textContent='만드는 중…';
   call('apiCreateInNotion',p).then(function(res){
-    if(res.note) addNote(res.note);
+    if(res.note){ addNote(res.note); showNote(res.note); }
     render(range());
     $('nlink').innerHTML='<a class="btn primary" href="'+esc(res.url)+'" target="_blank" rel="noopener">만들었어요 · 노션에서 열기 ↗</a>';
     $('bSave').style.display='none';
@@ -570,16 +601,24 @@ function addNote(note){
   var i=list.findIndex(function(n){return n.id===note.id;});
   if(i>=0) list[i]=Object.assign({},list[i],note); else list.push(note);
 }
+/* 방금 쓴 노트가 달력에 보이도록 */
+function showNote(note){
+  var list=((bucket()||{notes:{}}).notes[note.date])||[], i=list.findIndex(function(n){ return n.id===note.id; });
+  if(i>=0){ state.flip=state.flip||{}; state.flip[note.date]=i; }
+}
 function pop(date){ var c=document.querySelector('.cell[data-date="'+date+'"] .memo:not(.back)'); if(c){ c.classList.add('new'); } }
 
 function openDetail(date,idx){
   var b=bucket(), notes=(b&&b.notes[date])||[], n=notes[idx||0]; if(!n) return;
-  state.current={mode:'detail',date:date,note:n,idx:idx||0};
-  var tabs=notes.length>1?'<div class="tabs">'+notes.map(function(x,i){ return '<button class="tape-deco '+TAPES[i%TAPES.length]+(i===(idx||0)?' on':'')+'" data-i="'+i+'">'+esc(x.title||('노트 '+(i+1)))+'</button>'; }).join('')+'</div>':'';
+  idx=idx||0; state.current={mode:'detail',date:date,note:n,idx:idx};
+  state.flip=state.flip||{}; state.flip[date]=idx;
+  var key=memoKey(date,idx);
+  var tabs='<div class="tabs">'+(notes.length>1?notes.map(function(x,i){ return '<button class="tape-deco '+TAPES[i%TAPES.length]+(i===idx?' on':'')+'" data-i="'+i+'">'+esc(x.title||('노트 '+(i+1)))+'</button>'; }).join(''):'')+
+    '<button class="add-note" id="bAddNote" title="같은 날 묵상 노트를 하나 더 써요">＋ 묵상 추가</button></div>';
   openBook(
     leftPage('<span class="chip">📖 '+esc(n.title||'')+'</span>',date,
-      bigMemo(date,'<div class="say" id="vText">'+(n.verse?esc(n.verse):'<span style="opacity:.5">아직 중심말씀이 비어 있어요</span>')+'</div>')+
-      (n.title?'<div class="ref">'+esc(n.title)+'</div>':''),tabs)+
+      bigMemo(key,'<div class="say" id="vText">'+(n.verse?esc(n.verse):'<span style="opacity:.5">아직 중심말씀이 비어 있어요</span>')+'</div>')+
+      (n.title?'<div class="ref">'+esc(n.title)+'</div>':'')+'<div id="memo2"></div>',tabs)+
     '<section class="pg right"><div id="body"><p class="empty" style="font:400 18px var(--hand);color:var(--muted)">불러오는 중…</p></div>'+
       '<div class="addbox" id="addbox" hidden>'+sectionInputs('m')+'</div></section>'+
     '<div class="bar"><a class="btn" id="bOpen" href="'+esc(n.url||'#')+'" target="_blank" rel="noopener">노션에서 열기 ↗</a>'+
@@ -588,7 +627,8 @@ function openDetail(date,idx){
       '<button class="btn" id="bCancel" hidden>취소</button>'+
       '<button class="btn primary" id="bMore">✎ 이어 쓰기</button></div>'+
     '<div class="share" id="sharePanel" hidden></div>');
-  [].forEach.call($('book').querySelectorAll('.tabs button'),function(t){ t.onclick=function(){ openDetail(date,+t.dataset.i); }; });
+  [].forEach.call($('book').querySelectorAll('.tabs button[data-i]'),function(t){ t.onclick=function(){ openDetail(date,+t.dataset.i); }; });
+  $('bAddNote').onclick=function(){ openWrite(date,{extra:true}); };
   $('bMore').onclick=function(){
     if(state.current.editing){ saveEdit(); return; }
     var box=$('addbox');
@@ -600,7 +640,8 @@ function openDetail(date,idx){
   $('bShare').onclick=openShare;
   call('apiNote',n.id).then(function(full){
     if(!state.current||state.current.note!==n) return;
-    state.current.blocks=full.blocks||[];
+    state.current.blocks=full.blocks||[]; state.current.verse2=full.verse2||'';
+    if(full.verse2) $('memo2').innerHTML=memo2HTML(key,'<div class="say">'+esc(full.verse2)+'</div>');
     $('body').innerHTML=detailBody(state.current.blocks);
   }).catch(function(err){ var el=$('body'); if(el) el.innerHTML='<p class="empty">'+esc(friendly(err))+'</p>'; });
 }
@@ -610,6 +651,7 @@ function sectionsOf(blocks,verse){
   var marked=blocks.some(function(b){ return b.type==='section'; });
   blocks.forEach(function(b){
     if(b.type==='section'){ cur=b.name; return; }
+    if(b.m) return;                                         // 메모지로 보여 주는 인용
     var t=(b.text||'').trim(); if(!t&&b.type!=='divider') return;
     if(PLACEHOLDERS.some(function(r){ return r.test(t); })) return;
     if(b.type==='quote'&&verse&&t===verse) return;          // the memo already shows it
@@ -675,6 +717,8 @@ function startEdit(){
   var holder=$('vText'), ta=document.createElement('textarea');
   ta.className='say'; ta.id='vText'; ta.rows=5; ta.placeholder='본문을 읽고 마음에 닿은 구절을 옮겨 적어요'; ta.value=cur.note.verse||'';
   holder.replaceWith(ta);
+  $('memo2').innerHTML=memo2Slot(memoKey(cur.date,cur.idx),'vText2',cur.verse2,!!cur.verse2);
+  $('bAddNote').hidden=true;
   $('body').innerHTML='<div class="editing">'+sectionInputs('e',t.list,t.values,t.ro)+'</div>';
   $('addbox').hidden=true; $('bEdit').hidden=true; $('bShare').hidden=true; $('bOpen').hidden=true; $('bCancel').hidden=false;
   $('bMore').textContent='저장';
@@ -685,6 +729,8 @@ function saveEdit(){
   var cur=state.current, t=cur.editing, p={ id:cur.note.id }, changed=false;
   var v=$('vText').value.trim();
   if(v!==(cur.note.verse||'').trim()){ p.verse=v; changed=true; }
+  var v2=$('vText2')?$('vText2').value.trim():null;
+  if(v2!==null&&v2!==(cur.verse2||'')){ p.verse2=v2; changed=true; }
   var vals=sectionValues('e');
   t.list.forEach(function(k){
     var now=vals[k], was=t.values[k]||'';
@@ -703,7 +749,7 @@ function saveEdit(){
 function shareTextOf(){
   var cur=state.current, n=cur.note, verse=(n.verse||'').trim(), s=sectionsOf(cur.blocks||[],verse);
   var txt=function(list){ return list.filter(function(b){ return b.type!=='divider'; }).map(function(b){ return b.text.trim(); }).filter(Boolean).join('\n'); };
-  return [ (n.title||'').trim(), verse, txt(s.meditation), txt(s.apply), txt(s.prayer) ].filter(Boolean).join('\n\n');
+  return [ (n.title||'').trim(), verse, (cur.verse2||'').trim(), txt(s.meditation), txt(s.apply), txt(s.prayer) ].filter(Boolean).join('\n\n');
 }
 function openShare(){
   var cur=state.current;
@@ -984,14 +1030,16 @@ $('decoDone').onclick=function(){ setDeco(false); };
 /* ---------- events ---------- */
 $('grid').addEventListener('click',function(e){
   var c=e.target.closest('.cell'); if(!c) return;
-  if(state.deco){
+  if(state.deco&&!e.target.closest('.pager')){
     if(e.target.closest('.stk-p')) return;
     if(state.pick){ placeSticker(state.pick,c.dataset.date,posIn(c,e.clientX,e.clientY)); }
     else select(null);
     return;
   }
   var date=c.dataset.date, b=bucket(), notes=b&&b.notes[date];
-  if(notes&&notes.length) openDetail(date,0); else openWrite(date);
+  var fb=e.target.closest('.pager button');
+  if(fb){ state.flip=state.flip||{}; state.flip[date]=(flipOf(date,notes.length)+(+fb.dataset.flip)+notes.length)%notes.length; render(range()); return; }
+  if(notes&&notes.length) openDetail(date,flipOf(date,notes.length)); else openWrite(date);
 });
 $('overlay').addEventListener('click',function(e){ if(e.target===this) closeBook(); });
 document.addEventListener('keydown',function(e){

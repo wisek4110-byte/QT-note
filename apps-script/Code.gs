@@ -69,11 +69,14 @@ function apiNote(key, id) {
   checkKey_(key);
   var page = notion_('get', '/pages/' + cleanId_(id));
   var note = noteSummary_(page);
-  note.blocks = walk_(page.id).map(function (x) {
+  var entries = walk_(page.id), memos = memoQuotes_(entries);
+  note.verse2 = memoText_(memos[1]);
+  note.blocks = entries.map(function (x) {
     if (x.section) return { type: 'section', name: x.section };
     if (x.divider) return { type: 'divider' };
     var o = { type: x.block.type, text: x.text, checked: !!(x.block[x.block.type] || {}).checked };
     if (x.editable) o.e = 1;
+    if (memos.indexOf(x) >= 0) o.m = 1;      // 메모지로 보여 주는 인용 (오른쪽 쪽엔 안 보여요)
     return o;
   });
   return note;
@@ -97,6 +100,7 @@ function apiEditNote(key, p) {
     props[NOTE.verse] = { rich_text: rt_(verse) };
     page = notion_('patch', '/pages/' + id, { properties: props });
   }
+  if (typeof p.verse2 === 'string') editMemo2_(id, p.verse2.trim());
   var names = ['meditation', 'apply', 'prayer', 'notes'].filter(function (n) { return typeof p[n] === 'string'; });
   if (verse !== null || names.length) {
     var top = listChildren_(id);
@@ -144,7 +148,7 @@ function apiCreateInNotion(key, p) {
   checkKey_(key);
   p = p || {};
   if (!isYmd_(p.date)) throw new Error('날짜가 없어요.');
-  var page = createNote_(p, hasContent_(sections_(p)) || !!p.verse);
+  var page = createNote_(p, hasContent_(sections_(p)) || !!p.verse || !!p.verse2);
   return { url: page.url, note: noteSummary_(page) };
 }
 
@@ -302,7 +306,7 @@ function newProps_(p) {
   if (p.verse && hasProp_(c.noteDs, NOTE.verse)) props[NOTE.verse] = { rich_text: rt_(p.verse) };
   if (p.passageId && hasProp_(c.noteDs, NOTE.passage)) props[NOTE.passage] = { relation: [{ id: cleanId_(p.passageId) }] };
   if (c.assetBase && hasProp_(c.noteDs, NOTE.paper)) {
-    var file = paperFor_(p.date);
+    var file = paperFor_(p.date + (p.slot > 0 ? '#' + p.slot : ''));
     props[NOTE.paper] = { files: [{ name: file, type: 'external', external: { url: c.assetBase + file } }] };
   }
   return props;
@@ -366,6 +370,7 @@ function sections_(p) {
   var lines = function (t) { return String(t || '').split(/\r?\n/).map(function (s) { return s.replace(/\s+$/, ''); }).filter(function (s) { return s.trim(); }); };
   return {
     verse: String(p.verse || '').trim(),
+    verse2: String(p.verse2 || '').trim(),
     meditation: lines(p.meditation != null ? p.meditation : p.text),
     apply: lines(p.apply),
     prayer: String(p.prayer || '').trim()
@@ -377,6 +382,7 @@ function hasContent_(sec) { return !!(sec.meditation.length || sec.apply.length 
 function plainBlocks_(sec) {
   var out = [];
   if (sec.verse) out.push(quoteBlock_(sec.verse));
+  if (sec.verse2) out.push(quoteBlock_(sec.verse2));
   sec.meditation.forEach(function (t) { out.push(paraBlock_(t)); });
   sec.apply.forEach(function (t) { out.push(todoBlock_(t)); });
   if (sec.prayer) out.push(calloutBlock_(sec.prayer));
@@ -392,6 +398,9 @@ function writeSections_(pageId, f, sec, fresh) {
   var tail = [];
   if (sec.verse) {
     if (f.quote) patchText_(f.quote, sec.verse); else tail.push(quoteBlock_(sec.verse));
+  }
+  if (sec.verse2) {   // 두 번째 메모 = Today's Word 의 두 번째 인용
+    if (f.quoteW) insertAfter_(f.quoteW.parent, f.quote.id, [quoteBlock_(sec.verse2)]); else tail.push(quoteBlock_(sec.verse2));
   }
   if (sec.meditation.length) {
     var paras = sec.meditation.map(paraBlock_);
@@ -428,7 +437,7 @@ function readSlots_(pageId) {
   return slotsFrom_(pageId, listChildren_(pageId));
 }
 function slotsFrom_(pageId, top) {
-  var f = { labels: {}, quote: null, anchor: null, todo: null, callout: null };
+  var f = { labels: {}, quote: null, quoteW: null, anchor: null, todo: null, callout: null };
   findSlots_(pageId, top, 0, f);
   return f;
 }
@@ -436,7 +445,7 @@ function findSlots_(parentId, blocks, depth, f) {
   blocks.forEach(function (b, i) {
     var text = blockText_(b), where = { block: b, parent: parentId, siblings: blocks, index: i };
     if (b.type === 'image') { var lab = imageLabel_(b); if (lab && !f.labels[lab]) f.labels[lab] = where; }
-    if (!f.quote && b.type === 'quote') f.quote = b;
+    if (!f.quote && b.type === 'quote') { f.quote = b; f.quoteW = where; }
     if (!f.anchor && b.type === 'paragraph' && /어떤 분이신가요/.test(text)) f.anchor = where;
     if (!f.todo && b.type === 'to_do') f.todo = where;
     if (!f.callout && b.type === 'callout') f.callout = b;
@@ -529,9 +538,41 @@ function walk_(pageId, top) {
   go(pageId, top || listChildren_(pageId), 0, false);
   return out;
 }
+/**
+ * 메모지로 쓰는 인용들: 템플릿 노트는 Today's Word 칸의 인용, 예전 노트는 페이지의 인용.
+ * 첫째 = 중심말씀(달력 메모), 둘째 = 두 번째 메모. 노션에 더 있어도 위젯은 위의 두 장만 보여요.
+ */
+function memoQuotes_(entries) {
+  var marked = entries.some(function (x) { return x.section && x.section !== 'notes'; }), cur = 'notes', out = [];
+  entries.forEach(function (x) {
+    if (x.section) { cur = x.section; return; }
+    if (!x.block || x.block.type !== 'quote' || !x.editable) return;
+    if (marked ? cur === 'today' : true) out.push(x);
+  });
+  return out;
+}
+function memoText_(x) {
+  var t = x ? x.text.trim() : '';
+  return PLACEHOLDERS.some(function (r) { return r.test(t); }) ? '' : t;
+}
+/** 두 번째 메모 고치기: 있으면 고치고(비우면 지우고), 없으면 첫 메모 다음에 넣어요 */
+function editMemo2_(pageId, text) {
+  var top = listChildren_(pageId), memos = memoQuotes_(walk_(pageId, top));
+  if (memos[1]) {
+    if (!text) notion_('delete', '/blocks/' + memos[1].block.id);
+    else if (memos[1].text.trim() !== text) patchText_(memos[1].block, text);
+    return;
+  }
+  if (!text) return;
+  if (memos[0]) { insertAfter_(memos[0].parent, memos[0].block.id, [quoteBlock_(text)]); return; }
+  var f = slotsFrom_(pageId, top);
+  if (f.labels.today) insertAfter_(f.labels.today.parent, f.labels.today.block.id, [quoteBlock_(text)]);
+  else appendBlocks_(pageId, [quoteBlock_(text)]);
+}
+
 /** 위젯의 상세 보기와 똑같은 규칙으로 칸별 '고칠 수 있는 글'을 모아요 */
 function groupUnits_(entries, verse) {
-  var cur = 'notes', out = { today: [], meditation: [], apply: [], prayer: [], notes: [] };
+  var cur = 'notes', out = { today: [], meditation: [], apply: [], prayer: [], notes: [] }, memos = memoQuotes_(entries);
   var marked = entries.some(function (x) { return x.section; });
   verse = String(verse || '').trim();
   entries.forEach(function (x) {
@@ -540,6 +581,7 @@ function groupUnits_(entries, verse) {
     var t = x.text.trim(), type = x.block.type;
     if (!t || PLACEHOLDERS.some(function (r) { return r.test(t); })) return;
     if (type === 'quote' && verse && t === verse) return;
+    if (memos.indexOf(x) >= 0) return;
     var k = marked ? cur : (type === 'to_do' ? 'apply' : type === 'callout' ? 'prayer' : type === 'quote' ? 'today' : 'meditation');
     if (x.editable && out[k]) out[k].push(x);
   });
@@ -769,7 +811,7 @@ function queryAll_(ds, filter, sortProp) {
   var out = [], cursor = null;
   for (var i = 0; i < 10; i++) {
     var body = { filter: filter, page_size: 100,
-      sorts: [sortProp ? { property: sortProp, direction: 'ascending' } : { timestamp: 'created_time', direction: 'ascending' }] };
+      sorts: (sortProp ? [{ property: sortProp, direction: 'ascending' }] : []).concat([{ timestamp: 'created_time', direction: 'ascending' }]) };
     if (cursor) body.start_cursor = cursor;
     var res = notion_('post', '/data_sources/' + ds + '/query', body);
     out = out.concat(res.results || []);

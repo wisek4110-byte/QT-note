@@ -8,7 +8,7 @@ window.QT_DEMO = (function () {
   // 노트 본문 = 'QT 노트' 템플릿 칸 (Today's Word / Meditation / Apply / Prayer)
   function add(offset, verse, sec) {
     var id = 'demo' + (++seq), p = passages.filter(function (x) { return x.date === day(offset); })[0];
-    notes.push({ id: id, url: '#', title: p ? p.title : '묵상', date: day(offset), verse: verse });
+    notes.push({ id: id, url: '#', title: sec.title || (p ? p.title : '묵상'), date: day(offset), verse: verse });
     bodies[id] = { verse: verse, meditation: sec.meditation || [], apply: sec.apply || [], prayer: sec.prayer || '' };
   }
   function blocksOf(b) {
@@ -20,6 +20,7 @@ window.QT_DEMO = (function () {
   }
   add(-3, '주의 말씀은 내 발에 등이요 내 길에 빛이니이다', { meditation: ['예시 노트예요. 설정을 마치면 노션 묵상노트의 내용이 여기에 보여요.'], apply: ['하루 한 구절 소리 내어 읽기'], prayer: '주님, 오늘 걸음을 비춰 주세요.' });
   add(-1, '오늘 마음에 남은 한 구절을 이 메모에 적어요', { meditation: ['메모를 누르면 이렇게 펼친 노트로 볼 수 있어요.', '‘이어 쓰기’로 칸마다 덧붙일 수 있어요.'], apply: [], prayer: '' });
+  add(-1, '여호와는 나의 목자시니 내게 부족함이 없으리로다', { title: '시 23편', meditation: ['같은 날 따로 묵상한 노트예요. 달력 아래 ‹ › 로 넘겨 봐요.'], apply: [], prayer: '' });
   placed.push({ id: 's1', date: day(-3), src: 'builtin:daisy', x: 82, y: 78, r: -12, s: 1 }, { id: 's2', date: day(-1), src: 'builtin:sparkle', x: 18, y: 30, r: 8, s: 0.8 });
   function wait(v, ms) { return new Promise(function (r) { setTimeout(function () { r(JSON.parse(JSON.stringify(v))); }, ms || 300); }); }
   function inRange(d, s, e) { return d >= s && d <= e; }
@@ -34,12 +35,13 @@ window.QT_DEMO = (function () {
     apiEditNote: function (p) {
       var n = notes.filter(function (x) { return x.id === p.id; })[0], b = bodies[p.id] = bodies[p.id] || { verse: '', meditation: [], apply: [], prayer: '' };
       if (typeof p.verse === 'string') { n.verse = p.verse; b.verse = p.verse; }
+      if (typeof p.verse2 === 'string') b.verse2 = p.verse2;
       if (typeof p.meditation === 'string') b.meditation = lines(p.meditation);
       if (typeof p.apply === 'string') b.apply = lines(p.apply);
       if (typeof p.prayer === 'string') b.prayer = p.prayer.trim();
       return wait(n);
     },
-    apiNote: function (id) { var n = notes.filter(function (x) { return x.id === id; })[0]; return wait(Object.assign({}, n, { blocks: blocksOf(bodies[id]) })); },
+    apiNote: function (id) { var n = notes.filter(function (x) { return x.id === id; })[0]; return wait(Object.assign({}, n, { verse2: (bodies[id] && bodies[id].verse2) || '', blocks: blocksOf(bodies[id]) })); },
     apiSave: function (p) {
       if (p.id) {
         var n = notes.filter(function (x) { return x.id === p.id; })[0], b = bodies[p.id] = bodies[p.id] || { verse: '', meditation: [], apply: [], prayer: '' };
@@ -50,9 +52,9 @@ window.QT_DEMO = (function () {
         return wait(n);
       }
       var note = { id: 'demo' + (++seq), url: '#', title: p.title, date: p.date, verse: p.verse };
-      notes.push(note); bodies[note.id] = { verse: p.verse || '', meditation: lines(p.meditation), apply: lines(p.apply), prayer: (p.prayer || '').trim() };
+      notes.push(note); bodies[note.id] = { verse: p.verse || '', verse2: p.verse2 || '', meditation: lines(p.meditation), apply: lines(p.apply), prayer: (p.prayer || '').trim() };
       return wait(note);
     },
-    apiCreateInNotion: function (p) { var note = { id: 'demo' + (++seq), url: '#', title: p.title, date: p.date, verse: p.verse }; notes.push(note); bodies[note.id] = { verse: p.verse || '', meditation: lines(p.meditation), apply: lines(p.apply), prayer: (p.prayer || '').trim() }; return wait({ url: '#', note: note }); }
+    apiCreateInNotion: function (p) { var note = { id: 'demo' + (++seq), url: '#', title: p.title, date: p.date, verse: p.verse }; notes.push(note); bodies[note.id] = { verse: p.verse || '', verse2: p.verse2 || '', meditation: lines(p.meditation), apply: lines(p.apply), prayer: (p.prayer || '').trim() }; return wait({ url: '#', note: note }); }
   };
 })();
