@@ -116,6 +116,12 @@ button{font:inherit;color:inherit}
 .memo.back{position:absolute;left:7px;right:-5px;top:6px;bottom:-6px;margin:0;opacity:.85;z-index:0}
 .stack{position:relative;flex:0 1 auto;aspect-ratio:4/5;display:flex;flex-direction:column;min-height:0}
 .stack .memo:not(.back){z-index:1}
+/* 메모 두 장: 위아래로, 서로 다른 종이 */
+.stack.two{aspect-ratio:auto;flex:1 1 auto}
+.stack.two .memo{flex:1 1 0;min-height:0}
+.stack.two .memo:not(.m2){margin-right:7%}
+.stack.two .memo.m2{z-index:2;margin:-2px 0 0 9%}
+.stack.two .memo .txt{padding-top:18px}
 .more{position:absolute;right:-2px;bottom:-8px;z-index:3;font:500 10px var(--sans);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:1px 6px;color:var(--soft)}
 /* paper variants */
 .v-kraft{--bg:var(--kraft)}
@@ -281,6 +287,8 @@ body.deco .toast{bottom:150px}
   .psg-m{display:block;font:400 12.5px var(--sans);color:var(--soft);margin:3px 0 10px}
   .add{opacity:1;margin-top:0;font:500 12.5px var(--sans);color:var(--olive)}
   .stack{flex:none;aspect-ratio:auto}
+  .stack.two .memo{flex:none}
+  .stack.two .memo.m2{min-height:78px;margin:6px 6px 0 14%}
   .memo{flex:none;min-height:104px;margin:6px 6px 0 2px;transform:rotate(calc(var(--rot,0deg) * .45))}
   .cell:hover .memo{transform:rotate(calc(var(--rot,0deg) * .45))}
   .memo .txt{font-size:17px;padding:22px 14px 0 15px;-webkit-line-clamp:5}
@@ -394,6 +402,10 @@ function look(date){
   var h=hash(date);
   return { v:VARIANTS[h%VARIANTS.length], t:TAPES[(h>>>4)%TAPES.length], rot:(((h>>>8)%9)-4)*0.55, trot:(((h>>>12)%7)-3), torn:torn(h,12,3) };
 }
+function look2(key){
+  var a=look(key), h=hash(key+'~2'), vs=VARIANTS.filter(function(v){ return v!==a.v; }), ts=TAPES.filter(function(t){ return t!==a.t; });
+  return { v:vs[h%vs.length], t:ts[(h>>>4)%ts.length], rot:-a.rot+(a.rot>=0?-0.9:0.9), trot:(((h>>>12)%7)-3), torn:torn(h,12,3) };
+}
 function toast(msg){ var t=$('toast'); t.textContent=msg; t.classList.add('on'); clearTimeout(toast._t); toast._t=setTimeout(function(){ t.classList.remove('on'); },2200); }
 function friendly(err){
   var m=String(err && (err.message||err) || '');
@@ -450,6 +462,11 @@ function showNotice(msg,retry){
 function bucket(){ var r=range(); return state.cache[r.start+'_'+r.end]; }
 
 /* ---------- render calendar ---------- */
+function memo2Cal(text,key){
+  var L=look2(key);
+  return '<span class="memo m2 '+L.v+'" style="--rot:'+L.rot+'deg;--trot:'+L.trot+'deg;--torn:'+L.torn+'">'+
+    '<span class="paper"></span><span class="tape '+L.t+'"></span><span class="tape2 t-cream"></span><span class="txt">'+esc(text)+'</span></span>';
+}
 function flipOf(date,count){ var k=(state.flip||{})[date]||0; return Math.max(0,Math.min(count-1,k)); }
 function memoHTML(n,date,extra){
   var L=look(date+(extra||'')), text=n.verse||n.title||'묵상 기록', back=extra==='b';
@@ -473,7 +490,8 @@ function render(r){
       '<div class="body">'+(p?'<span class="psg-m">📖 '+esc(p.title)+'</span>':'');
     if(notes.length){
       var k=flipOf(ds,notes.length);
-      html+='<div class="stack">'+memoHTML(notes[k],ds,k?'#'+k:'')+'</div>'+
+      var nk=notes[k], two=!!(nk.verse2&&nk.verse2.trim());
+      html+='<div class="stack'+(two?' two':'')+'">'+memoHTML(nk,ds,k?'#'+k:'')+(two?memo2Cal(nk.verse2,memoKey(ds,k)):'')+'</div>'+
         (notes.length>1?'<div class="pager"><button data-flip="-1" aria-label="이전 노트">‹</button><b>'+(k+1)+'/'+notes.length+'</b><button data-flip="1" aria-label="다음 노트">›</button></div>':'');
     } else {
       html+='<span class="add">+ 기록하기</span>';
@@ -493,7 +511,7 @@ function fitText(){
     if(mobile) return;
     var memo=t.parentNode, box=memo.parentNode, ref=memo.querySelector('.ref');
     var cs=getComputedStyle(t), lh=parseFloat(cs.lineHeight)||22, pt=parseFloat(cs.paddingTop)||0;
-    var avail=box.clientHeight-pt-(ref?22:0)-14;
+    var avail=(box.classList.contains('two')?memo.clientHeight:box.clientHeight)-pt-(ref?22:0)-14;
     var lines=Math.max(2,Math.floor(avail/lh));
     t.style.webkitLineClamp=lines; t.style.maxHeight=(lines*lh+pt)+'px';
   });
@@ -504,8 +522,8 @@ if(document.fonts&&document.fonts.ready) document.fonts.ready.then(function(){ f
 /* ---------- journal modal ---------- */
 function openBook(html){ $('book').innerHTML='<button class="close" aria-label="닫기">×</button>'+html; $('overlay').hidden=false; $('book').querySelector('.close').onclick=closeBook; }
 function closeBook(){ var cur=state.current; $('overlay').hidden=true; $('book').innerHTML=''; state.current=null; if(cur&&cur.mode==='detail') render(range()); }
-function bigMemo(date,inner,cls){
-  var L=look(date);
+function bigMemo(date,inner,cls,L){
+  L=L||look(date);
   return '<div class="bigmemo '+L.v+(cls?' '+cls:'')+'"><span class="paper"'+(L.v==='v-kraft'?' style="clip-path:'+L.torn+'"':'')+'></span><span class="tape '+L.t+'"></span><span class="tape2 t-cream"></span>'+inner+'</div>';
 }
 function leftPage(title,date,inner,extra){
@@ -542,7 +560,7 @@ function sectionValues(pre){
   return out;
 }
 function memoKey(date,slot){ return date+(slot?'#'+slot:''); }
-function memo2HTML(key,inner){ return bigMemo(key+'~2',inner,'second'); }
+function memo2HTML(key,inner){ return bigMemo(key,inner,'second',look2(key)); }
 /* '＋ 메모 한 장 더' → 두 번째 메모지 (노션에선 Today's Word 의 두 번째 인용) */
 function memo2Slot(key,id,value,show){
   if(!show) return '<button class="add-memo" type="button" data-memo2="'+id+'" data-key="'+esc(key)+'">＋ 메모 한 장 더</button>';
@@ -741,7 +759,7 @@ function saveEdit(){
   if(!changed){ toast('바뀐 내용이 없어요'); openDetail(cur.date,cur.idx); return; }
   var btn=$('bMore'); btn.disabled=true; btn.textContent='저장 중…';
   call('apiEditNote',p).then(function(note){
-    addNote(Object.assign({},cur.note,note||{},p.verse!==undefined?{verse:p.verse}:{}));
+    addNote(Object.assign({},cur.note,note||{},p.verse!==undefined?{verse:p.verse}:{},p.verse2!==undefined?{verse2:p.verse2}:{}));
     render(range()); toast('고쳤어요 ✎'); openDetail(cur.date,cur.idx);
   }).catch(function(err){ btn.disabled=false; btn.textContent='저장'; toast(friendly(err)); });
 }

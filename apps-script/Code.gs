@@ -20,7 +20,7 @@ var DEFAULTS = {
   ASSET_BASE: 'https://wisek4110-byte.github.io/QT-note/assets/'
 };
 // 노션 속성 이름 (노션에서 이름을 바꾸면 여기도 같이 바꿔 주세요)
-var NOTE = { title: '범위', date: '날짜', verse: '중심말씀', summary: 'summary', passage: 'QT 본문', paper: '메모지' };
+var NOTE = { title: '범위', date: '날짜', verse: '중심말씀', verse2: '중심말씀2', summary: 'summary', passage: 'QT 본문', paper: '메모지' };
 var PASSAGE = { title: '본문', date: '날짜' };
 var STICKER = { title: '이름', image: '이미지', kind: '종류', date: '날짜', place: '배치', src: '원본' };
 // 위젯의 종이 순서와 같아야 해요 (index.html 의 VARIANTS)
@@ -71,6 +71,7 @@ function apiNote(key, id) {
   var note = noteSummary_(page);
   var entries = walk_(page.id), memos = memoQuotes_(entries);
   note.verse2 = memoText_(memos[1]);
+  syncVerse2_(page, note.verse2);
   note.blocks = entries.map(function (x) {
     if (x.section) return { type: 'section', name: x.section };
     if (x.divider) return { type: 'divider' };
@@ -100,7 +101,7 @@ function apiEditNote(key, p) {
     props[NOTE.verse] = { rich_text: rt_(verse) };
     page = notion_('patch', '/pages/' + id, { properties: props });
   }
-  if (typeof p.verse2 === 'string') editMemo2_(id, p.verse2.trim());
+  if (typeof p.verse2 === 'string') { editMemo2_(id, p.verse2.trim()); page = syncVerse2_(page, p.verse2.trim()); }
   var names = ['meditation', 'apply', 'prayer', 'notes'].filter(function (n) { return typeof p[n] === 'string'; });
   if (verse !== null || names.length) {
     var top = listChildren_(id);
@@ -295,6 +296,7 @@ function noteSummary_(page) {
     title: plain_(pr[NOTE.title]),
     date: dateOf_(pr[NOTE.date]),
     verse: plain_(pr[NOTE.verse]) || plain_(pr[NOTE.summary]),
+    verse2: plain_(pr[NOTE.verse2]),
     passageIds: rel.map(function (r) { return r.id; })
   };
 }
@@ -304,6 +306,7 @@ function newProps_(p) {
   props[NOTE.title] = { title: rt_(String(p.title || '').trim() || '묵상') };
   props[NOTE.date] = { date: { start: p.date } };
   if (p.verse && hasProp_(c.noteDs, NOTE.verse)) props[NOTE.verse] = { rich_text: rt_(p.verse) };
+  if (String(p.verse2 || '').trim() && hasProp_(c.noteDs, NOTE.verse2)) props[NOTE.verse2] = { rich_text: rt_(String(p.verse2).trim()) };
   if (p.passageId && hasProp_(c.noteDs, NOTE.passage)) props[NOTE.passage] = { relation: [{ id: cleanId_(p.passageId) }] };
   if (c.assetBase && hasProp_(c.noteDs, NOTE.paper)) {
     var file = paperFor_(p.date + (p.slot > 0 ? '#' + p.slot : ''));
@@ -347,7 +350,7 @@ function createNote_(p, fill) {
   }
   // 템플릿 속성(메모지 등)이 덮어썼을 수 있으니 우리 값을 다시 넣어요
   var keep = {};
-  [NOTE.title, NOTE.date, NOTE.verse, NOTE.passage, NOTE.paper].forEach(function (k) { if (props[k]) keep[k] = props[k]; });
+  [NOTE.title, NOTE.date, NOTE.verse, NOTE.verse2, NOTE.passage, NOTE.paper].forEach(function (k) { if (props[k]) keep[k] = props[k]; });
   return notion_('patch', '/pages/' + page.id, { properties: keep });
 }
 
@@ -554,6 +557,15 @@ function memoQuotes_(entries) {
 function memoText_(x) {
   var t = x ? x.text.trim() : '';
   return PLACEHOLDERS.some(function (r) { return r.test(t); }) ? '' : t;
+}
+/** 달력에 두 번째 메모를 보여 주려고 '중심말씀2' 속성에도 같은 글을 둬요 (노션에서 인용을 고쳐도 노트를 열면 맞춰져요) */
+function syncVerse2_(page, text) {
+  var c = conf_();
+  if (!hasProp_(c.noteDs, NOTE.verse2)) return page;
+  if (plain_((page.properties || {})[NOTE.verse2]) === (text || '')) return page;
+  var props = {};
+  props[NOTE.verse2] = { rich_text: rt_(text || '') };
+  try { return notion_('patch', '/pages/' + page.id, { properties: props }); } catch (err) { return page; }
 }
 /** 두 번째 메모 고치기: 있으면 고치고(비우면 지우고), 없으면 첫 메모 다음에 넣어요 */
 function editMemo2_(pageId, text) {
