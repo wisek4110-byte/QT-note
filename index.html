@@ -119,8 +119,14 @@ body.deco .toast{bottom:150px}
 .stk img{max-width:54px;max-height:54px;pointer-events:none;-webkit-user-drag:none}
 .stk.pick{border-color:var(--olive);box-shadow:0 0 0 2px rgba(110,115,80,.28)}
 .stk.up{opacity:.45;cursor:progress}
-.stk .del{position:absolute;right:-7px;top:-7px;width:22px;height:22px;border-radius:50%;border:1px solid var(--line);background:#fff;font:400 13px/1 var(--sans);color:var(--soft);display:none;cursor:pointer;padding:0}
-.stk:hover .del,.stk.pick .del{display:block}
+.stk .badge{position:absolute;right:-7px;top:-7px;width:22px;height:22px;border-radius:50%;border:1px solid var(--line);background:#fff;font:600 13px/20px var(--sans);color:#A05A48;text-align:center;pointer-events:none}
+.stk.off{opacity:.38;border-style:dashed;border-color:#CFC9BA}
+.stk.off .badge{color:var(--olive)}
+.tray-list.manage .stk{cursor:pointer;animation:wiggle .32s ease-in-out infinite alternate}
+.tray-list.manage .stk.off{animation:none}
+@keyframes wiggle{from{transform:rotate(-2.5deg)}to{transform:rotate(2.5deg)}}
+.tray-empty{font:300 12.5px var(--sans);color:var(--soft);padding:20px 6px}
+.stk-label{flex:none;align-self:center;font:500 11px var(--sans);color:var(--soft);writing-mode:vertical-rl;letter-spacing:.1em}
 .stk-sep{flex:none;width:1px;background:var(--line);margin:6px 2px}
 .ghost{position:fixed;z-index:60;pointer-events:none;width:70px;transform:translate(-50%,-50%) rotate(-6deg) scale(1.05);filter:drop-shadow(0 8px 12px rgba(0,0,0,.25));opacity:.95}
 .stk-bar{position:fixed;z-index:40;display:flex;gap:2px;background:#fff;border:1px solid var(--line);border-radius:999px;padding:4px;box-shadow:0 6px 18px rgba(40,40,30,.18)}
@@ -221,7 +227,6 @@ body.deco .toast{bottom:150px}
   .tray-head .hint{flex-basis:100%;order:3}
   .stk{width:58px;height:58px}
   .stk img{max-width:46px;max-height:46px}
-  .stk .del{display:block}
 }
 </style>
 </head>
@@ -254,6 +259,7 @@ body.deco .toast{bottom:150px}
   <div class="tray-head">
     <b>stickers</b>
     <span class="hint" id="trayHint">끌어다 날짜 칸에 붙이세요 · 휴대폰은 스티커를 고르고 칸을 톡</span>
+    <button class="btn" id="manageBtn">✎ 정리</button>
     <label class="btn">＋ 이미지 올리기<input type="file" id="stkFile" accept="image/png,image/webp,image/jpeg,image/gif" multiple hidden></label>
     <button class="btn primary" id="decoDone">완료</button>
   </div>
@@ -315,6 +321,7 @@ function friendly(err){
   var m=String(err && (err.message||err) || '');
   if(/401|unauthorized/i.test(m)) return '노션 토큰을 확인해 주세요 (스크립트 속성 NOTION_TOKEN).';
   if(/404|object_not_found|Could not find/i.test(m)) return '노션 통합이 묵상노트·QT 본문에 연결되어 있는지 확인해 주세요.';
+  if(/unknown function/.test(m)) return '새 기능이에요. Apps Script에 새 Code.gs를 붙이고 새 버전으로 재배포해 주세요.';
   if(/ACCESS_KEY/.test(m)) return 'Apps Script 스크립트 속성에 ACCESS_KEY 를 넣어 주세요.';
   if(/access key/i.test(m)) return '접근 키가 맞지 않아요. 노션에 붙인 주소 끝의 ?k= 값을 확인해 주세요.';
   if(/NETWORK|Failed to fetch|HTTP 40[0-9]/.test(m)) return 'Apps Script에 연결하지 못했어요. 웹 앱 주소와 배포 설정(액세스: 모든 사용자)을 확인해 주세요.';
@@ -341,6 +348,7 @@ function index(data){
   var stickers={};
   (data.stickers||[]).forEach(function(s){ if(s.date) (stickers[s.date]=stickers[s.date]||[]).push(s); });
   if(data.library) state.lib=data.library;
+  if(Array.isArray(data.hidden)) state.hidden=data.hidden;
   return { notes:notes, passages:passages, stickers:stickers, warn:data.warn };
 }
 function load(force){
@@ -531,7 +539,7 @@ function saveVerse(v){
 
 /* ---------- stickers ---------- */
 var BUILTIN=['leaf','daisy','sparkle','heart','dove','cross','bible','cloud','tape-gingham','tape-kraft','amen','thanks'];
-state.lib=[]; state.deco=false; state.pick=null; state.sel=null;
+state.lib=[]; state.hidden=state.hidden||[]; state.deco=false; state.manage=false; state.pick=null; state.sel=null;
 var saveTimers={};
 function srcUrl(src){
   if(!src) return '';
@@ -557,20 +565,39 @@ function cellAt(x,y){ var el=document.elementFromPoint(x,y); return el&&el.close
 function stickerEl(id){ return document.querySelector('.stk-p[data-id="'+(window.CSS&&CSS.escape?CSS.escape(id):id)+'"]'); }
 
 function setDeco(on){
-  state.deco=on; state.pick=null; select(null);
+  state.deco=on; state.pick=null; state.manage=false; select(null);
   document.body.classList.toggle('deco',on);
   $('tray').hidden=!on; $('decoBtn').textContent=on?'🌼 꾸미는 중':'🌼 꾸미기';
   if(on) renderTray();
 }
 function renderTray(){
-  var h=BUILTIN.map(function(n){ return trayItem('builtin:'+n,'assets/stickers/'+n+'.svg',false); }).join('');
-  if(state.lib.length) h+='<span class="stk-sep"></span>'+state.lib.map(function(l){ return trayItem(l.id,l.url,true); }).join('');
+  var man=!!state.manage, hid=state.hidden||[];
+  var items=BUILTIN.map(function(n){ return { src:'builtin:'+n, url:'assets/stickers/'+n+'.svg' }; })
+    .concat(state.lib.map(function(l){ return { src:l.id, url:l.url }; }));
+  var vis=items.filter(function(it){ return hid.indexOf(it.src)<0; }), off=items.filter(function(it){ return hid.indexOf(it.src)>=0; });
+  var h=vis.map(function(it){ return trayItem(it,false); }).join('');
+  if(man&&off.length) h+='<span class="stk-sep"></span><span class="stk-label">숨긴 스티커</span>'+off.map(function(it){ return trayItem(it,true); }).join('');
+  if(!vis.length&&!man) h='<span class="tray-empty">목록이 비었어요. ✎ 정리에서 숨긴 스티커를 다시 꺼내거나 이미지를 올려 보세요.</span>';
   $('trayList').innerHTML=h;
+  $('trayList').classList.toggle('manage',man);
+  $('manageBtn').textContent=man?'✓ 정리 끝':'✎ 정리';
+  $('manageBtn').classList.toggle('primary',man);
+  $('trayHint').textContent=man?'× 누르면 목록에서 빠져요 · 흐린 스티커는 누르면 다시 나와요 · 이미 붙인 스티커는 그대로예요':'끌어다 날짜 칸에 붙이세요 · 휴대폰은 스티커를 고르고 칸을 톡';
   markUploading();
 }
-function trayItem(src,url,mine){
-  return '<button class="stk'+(state.pick===src?' pick':'')+'" data-src="'+esc(src)+'"><img src="'+esc(url)+'" alt="" draggable="false">'+(mine?'<span class="del" data-del="'+esc(src)+'" title="보관함에서 지우기">×</span>':'')+'</button>';
+function trayItem(it,isHidden){
+  return '<button class="stk'+(isHidden?' off':'')+(state.pick===it.src?' pick':'')+'" data-src="'+esc(it.src)+'" title="'+(state.manage?(isHidden?'다시 꺼내기':'목록에서 빼기'):'')+'">'+
+    '<img src="'+esc(it.url)+'" alt="" draggable="false" onerror="this.style.visibility=\'hidden\'">'+(state.manage?'<span class="badge">'+(isHidden?'↺':'×')+'</span>':'')+'</button>';
 }
+function toggleHidden(src){
+  var hid=state.hidden=(state.hidden||[]).slice(), i=hid.indexOf(src), hide=i<0;
+  if(hide) hid.push(src); else hid.splice(i,1);
+  if(state.pick===src) state.pick=null;
+  renderTray();
+  call('apiSetHidden',src,hide).then(function(list){ if(Array.isArray(list)) state.hidden=list; renderTray(); keepCache(); })
+  .catch(function(err){ var h=state.hidden, j=h.indexOf(src); if(hide&&j>=0) h.splice(j,1); if(!hide&&j<0) h.push(src); renderTray(); toast(friendly(err)); });
+}
+$('manageBtn').onclick=function(){ state.manage=!state.manage; state.pick=null; renderTray(); };
 function togglePick(src){
   state.pick=state.pick===src?null:src; select(null); renderTray();
   if(state.pick) toast('붙일 날짜 칸을 누르세요');
@@ -615,13 +642,14 @@ function onDragEnd(e){
   if(d.id) moveSticker(d.id,cell.dataset.date,pos); else placeSticker(d.src,cell.dataset.date,pos);
 }
 $('trayList').addEventListener('pointerdown',function(e){
-  if(e.target.closest('.del')) return;
+  if(state.manage) return;
   var it=e.target.closest('.stk'); if(!it||it.classList.contains('up')) return;
   startDrag(e,it.dataset.src,null);
 });
 $('trayList').addEventListener('click',function(e){
-  var del=e.target.closest('.del'); if(!del) return;
-  e.stopPropagation(); removeLibrary(del.dataset.del);
+  if(!state.manage) return;
+  var it=e.target.closest('.stk'); if(!it||it.classList.contains('up')) return;
+  toggleHidden(it.dataset.src);
 });
 $('grid').addEventListener('pointerdown',function(e){
   if(!state.deco) return;
@@ -682,14 +710,10 @@ function removeSticker(id){
   var f=findSticker(id); if(!f) return; f.list.splice(f.i,1); select(null); render(range());
   if(String(id).indexOf('tmp')!==0) call('apiRemoveSticker',id).then(keepCache).catch(function(err){ toast(friendly(err)); });
 }
-function removeLibrary(id){
-  state.lib=state.lib.filter(function(l){ return l.id!==id; }); if(state.pick===id) state.pick=null; renderTray(); render(range());
-  call('apiRemoveSticker',id).then(function(){ toast('보관함에서 지웠어요 (노션 휴지통에서 되살릴 수 있어요)'); }).catch(function(err){ toast(friendly(err)); });
-}
 function keepCache(){
   if(!API) return; var r=range(), b=bucket(); if(!b) return;
   var flat=function(m){ return [].concat.apply([],Object.keys(m||{}).map(function(k){ return m[k]; })); };
-  store(r.start+'_'+r.end,{ notes:flat(b.notes), passages:flat(b.passages).filter(Boolean), stickers:flat(b.stickers).filter(function(s){ return String(s.id).indexOf('tmp')!==0; }), library:state.lib });
+  store(r.start+'_'+r.end,{ notes:flat(b.notes), passages:flat(b.passages).filter(Boolean), stickers:flat(b.stickers).filter(function(s){ return String(s.id).indexOf('tmp')!==0; }), library:state.lib, hidden:state.hidden||[] });
 }
 
 /* upload */

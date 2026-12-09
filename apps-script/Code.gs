@@ -40,7 +40,7 @@ function doPost(e) {
     var fns = {
       apiRange: apiRange, apiNote: apiNote, apiSave: apiSave, apiCreateInNotion: apiCreateInNotion,
       apiUploadSticker: apiUploadSticker, apiPlaceSticker: apiPlaceSticker,
-      apiUpdateSticker: apiUpdateSticker, apiRemoveSticker: apiRemoveSticker
+      apiUpdateSticker: apiUpdateSticker, apiRemoveSticker: apiRemoveSticker, apiSetHidden: apiSetHidden
     };
     if (!Object.prototype.hasOwnProperty.call(fns, req.fn)) throw new Error('unknown function');
     var data = fns[req.fn].apply(null, [String(req.key || '')].concat(req.args || []));
@@ -162,6 +162,30 @@ function apiRemoveSticker(key, id) {
   return { id: id };
 }
 
+/** 스티커 목록에서 빼기 / 다시 꺼내기 (기본 스티커·올린 스티커 모두). 이미 붙인 스티커는 그대로예요. */
+function apiSetHidden(key, src, hide) {
+  checkKey_(key);
+  src = String(src || '').slice(0, 200);
+  if (!src) throw new Error('스티커가 없어요.');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(5000);
+  try {
+    var list = hiddenList_().filter(function (h) { return h !== src; });
+    if (hide) list.push(src);
+    PropertiesService.getScriptProperties().setProperty('HIDDEN_STICKERS', JSON.stringify(list.slice(-500)));
+    return list;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function hiddenList_() {
+  try {
+    var v = JSON.parse(PropertiesService.getScriptProperties().getProperty('HIDDEN_STICKERS') || '[]');
+    return Array.isArray(v) ? v.map(String) : [];
+  } catch (e) { return []; }
+}
+
 /* ------------------------------------------------------- 설치 점검 (편집기에서 실행) */
 
 /** 편집기 위쪽에서 checkSetup 을 고르고 ▶실행 → 아래 '실행 로그'에 결과가 나와요 */
@@ -210,7 +234,7 @@ function loadRange_(start, end) {
       warn.push('QT 스티커를 읽지 못했어요. — ' + err.message);
     }
   }
-  return { notes: notes, passages: passages, stickers: stickers, library: library, warn: warn.join(' / ') };
+  return { notes: notes, passages: passages, stickers: stickers, library: library, hidden: hiddenList_(), warn: warn.join(' / ') };
 }
 
 function noteSummary_(page) {
