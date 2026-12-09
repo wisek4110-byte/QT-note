@@ -73,13 +73,15 @@ function apiNote(key, id) {
 }
 
 /**
- * 저장. p.id 가 있으면 기존 노트 수정(중심말씀 변경, 묵상 이어 쓰기),
- * 없으면 'QT 노트' 템플릿으로 새 노트: 제목 = 본문, 날짜, 중심말씀, QT 본문 연결, 메모지,
- * 그리고 중심말씀은 Today's Word 칸에, 묵상은 Meditation 칸 아래에 넣어요.
+ * 저장. 템플릿 칸 그대로:
+ *   verse = Today's Word (메모지·중심말씀), meditation = Meditation, apply = Apply (줄마다 체크박스), prayer = Prayer
+ * p.id 가 있으면 기존 노트에 이어 쓰기(각 칸 끝에 덧붙임)·메모 고치기,
+ * 없으면 'QT 노트' 템플릿으로 새 노트 (제목 = 본문, 날짜, 중심말씀, QT 본문 연결, 메모지).
  */
 function apiSave(key, p) {
   checkKey_(key);
   p = p || {};
+  var sec = sections_(p);
   if (p.id) {
     var id = cleanId_(p.id);
     if (typeof p.verse === 'string') {
@@ -87,19 +89,24 @@ function apiSave(key, p) {
       props[NOTE.verse] = { rich_text: rt_(p.verse) };
       notion_('patch', '/pages/' + id, { properties: props });
     }
-    if (p.text && String(p.text).trim()) appendBlocks_(id, textBlocks_(p.text));
+    if (typeof p.verse === 'string' || hasContent_(sec)) {
+      var slots = readSlots_(id);
+      if (typeof p.verse === 'string' && slots.labels.today && slots.quote) patchText_(slots.quote, p.verse);
+      sec.verse = '';
+      writeSections_(id, slots, sec, false);
+    }
     return noteSummary_(notion_('get', '/pages/' + id));
   }
   if (!isYmd_(p.date)) throw new Error('날짜가 없어요.');
   return noteSummary_(createNote_(p, true));
 }
 
-/** '노션에서 쓰기': 'QT 노트' 템플릿으로 노트를 만들고 주소를 돌려줌 */
+/** '노션에서 쓰기': 'QT 노트' 템플릿으로 노트를 만들고(적어 둔 글이 있으면 칸에 넣고) 주소를 돌려줌 */
 function apiCreateInNotion(key, p) {
   checkKey_(key);
   p = p || {};
   if (!isYmd_(p.date)) throw new Error('날짜가 없어요.');
-  var page = createNote_(p, false);
+  var page = createNote_(p, hasContent_(sections_(p)) || !!p.verse);
   return { url: page.url, note: noteSummary_(page) };
 }
 
@@ -270,11 +277,12 @@ function paperFor_(date) {
   return PAPERS[(h >>> 0) % PAPERS.length];
 }
 
-/** 템플릿으로 노트 만들기. fill 이면 중심말씀·묵상을 템플릿 칸에 채워요. 템플릿을 못 쓰면 일반 노트로. */
+/** 템플릿으로 노트 만들기. fill 이면 적은 글을 템플릿 칸에 넣어요. 템플릿을 못 쓰면 일반 노트로. */
 function createNote_(p, fill) {
   var c = conf_();
   var props = newProps_(p);
   var body = { parent: { type: 'data_source_id', data_source_id: c.noteDs }, properties: props };
+  var sec = fill ? sections_(p) : null;
   var page = null;
   if (c.templateId) {
     try {
@@ -285,69 +293,134 @@ function createNote_(p, fill) {
     }
   }
   if (!page) {
-    var children = fill ? (p.verse ? [quoteBlock_(p.verse)] : []).concat(textBlocks_(p.text)) : [];
+    var children = sec ? plainBlocks_(sec) : [];
     page = notion_('post', '/pages', assign_({}, body, { icon: { type: 'emoji', emoji: '🗒️' }, children: children.slice(0, 100) }));
     if (children.length > 100) appendBlocks_(page.id, children.slice(100));
     return page;
   }
-  fillTemplate_(page.id, fill ? p : null);
+  var top = waitTemplate_(page.id);
+  if (sec) {
+    if (top) writeSections_(page.id, slotsFrom_(page.id, top), sec, true);
+    else appendBlocks_(page.id, plainBlocks_(sec));
+  }
   // 템플릿 속성(메모지 등)이 덮어썼을 수 있으니 우리 값을 다시 넣어요
   var keep = {};
   [NOTE.title, NOTE.date, NOTE.verse, NOTE.passage, NOTE.paper].forEach(function (k) { if (props[k]) keep[k] = props[k]; });
   return notion_('patch', '/pages/' + page.id, { properties: keep });
 }
 
-/** 템플릿 내용이 생길 때까지 기다렸다가 Today's Word(인용) 칸과 Meditation 칸 아래에 글을 넣어요 */
-function fillTemplate_(pageId, p) {
+/** 템플릿 내용이 페이지에 생길 때까지 기다려요 (최대 약 10초) */
+function waitTemplate_(pageId) {
   var top = null;
   for (var i = 0; i < 14; i++) {
-    var res = notion_('get', '/blocks/' + pageId + '/children?page_size=100');
-    var list = res.results || [];
+    var list = notion_('get', '/blocks/' + pageId + '/children?page_size=100').results || [];
     if (list.length) {
       top = list;
       if (list.some(function (b) { return b.type === 'column_list'; }) || i >= 4) break;
     }
     Utilities.sleep(i < 4 ? 500 : 900);
   }
-  if (!p) return !!top;
-  var kids = textBlocks_(p.text);
-  if (!top) {
-    var all = (p.verse ? [quoteBlock_(p.verse)] : []).concat(kids);
-    if (all.length) appendBlocks_(pageId, all);
-    return false;
-  }
-  var found = { quote: null, anchor: null, anchorParent: null };
-  findSlots_(pageId, top, 0, found);
-  if (p.verse) {
-    if (found.quote) notion_('patch', '/blocks/' + found.quote.id, { quote: { rich_text: rt_(p.verse) } });
-    else kids.unshift(quoteBlock_(p.verse));
-  }
-  if (kids.length) {
-    if (found.anchor) {
-      var after = found.anchor.id;
-      for (var j = 0; j < kids.length; j += 100) {
-        var r = notion_('patch', '/blocks/' + found.anchorParent + '/children', { children: kids.slice(j, j + 100), after: after });
-        var made = r.results || [];
-        if (made.length) after = made[made.length - 1].id;
-      }
-    } else {
-      appendBlocks_(pageId, kids);
-    }
-  }
-  return true;
+  return top;
 }
 
-function findSlots_(parentId, blocks, depth, found) {
-  blocks.forEach(function (b) {
-    var v = b[b.type] || {};
-    var text = (v.rich_text || []).map(function (x) { return x.plain_text || (x.text && x.text.content) || ''; }).join('');
-    if (!found.quote && b.type === 'quote') found.quote = b;
-    if (!found.anchor && b.type === 'paragraph' && /어떤 분이신가요|묵상/.test(text)) { found.anchor = b; found.anchorParent = parentId; }
-    if (b.has_children && depth < 3 && (b.type === 'column_list' || b.type === 'column')) {
-      var res = notion_('get', '/blocks/' + b.id + '/children?page_size=100');
-      findSlots_(b.id, res.results || [], depth + 1, found);
+/** 위젯에서 보낸 글을 칸별로 정리 */
+function sections_(p) {
+  var lines = function (t) { return String(t || '').split(/\r?\n/).map(function (s) { return s.replace(/\s+$/, ''); }).filter(function (s) { return s.trim(); }); };
+  return {
+    verse: String(p.verse || '').trim(),
+    meditation: lines(p.meditation != null ? p.meditation : p.text),
+    apply: lines(p.apply),
+    prayer: String(p.prayer || '').trim()
+  };
+}
+function hasContent_(sec) { return !!(sec.meditation.length || sec.apply.length || sec.prayer); }
+
+/** 템플릿이 아닐 때: 인용·문단·체크박스·콜아웃으로 */
+function plainBlocks_(sec) {
+  var out = [];
+  if (sec.verse) out.push(quoteBlock_(sec.verse));
+  sec.meditation.forEach(function (t) { out.push(paraBlock_(t)); });
+  sec.apply.forEach(function (t) { out.push(todoBlock_(t)); });
+  if (sec.prayer) out.push(calloutBlock_(sec.prayer));
+  return out;
+}
+
+/**
+ * 칸에 글 넣기. fresh = 방금 템플릿으로 만든 노트 (안내 문구를 바꿔 씀)
+ *   Today's Word 인용 ← verse, Meditation 안내 문구 아래 ← 묵상,
+ *   Apply 체크박스 ← 적용(줄마다), Prayer 콜아웃 ← 기도. 칸이 없으면 페이지 끝에 붙여요.
+ */
+function writeSections_(pageId, f, sec, fresh) {
+  var tail = [];
+  if (sec.verse) {
+    if (f.quote) patchText_(f.quote, sec.verse); else tail.push(quoteBlock_(sec.verse));
+  }
+  if (sec.meditation.length) {
+    var paras = sec.meditation.map(paraBlock_);
+    if (f.anchor) insertAfter_(f.anchor.parent, lastFilled_(f.anchor), paras); else tail = tail.concat(paras);
+  }
+  if (sec.apply.length) {
+    var items = sec.apply.slice();
+    if (f.todo) {
+      if (isTodoPlaceholder_(f.todo.block)) patchText_(f.todo.block, items.shift());
+      if (items.length) insertAfter_(f.todo.parent, lastOfType_(f.todo, 'to_do'), items.map(todoBlock_));
+    } else {
+      tail = tail.concat(items.map(todoBlock_));
     }
+  }
+  if (sec.prayer) {
+    if (f.callout) {
+      var old = blockText_(f.callout);
+      patchText_(f.callout, fresh || /^\s*주님,?\s*$/.test(old) || !old.trim() ? sec.prayer : old + '\n' + sec.prayer);
+    } else {
+      tail.push(calloutBlock_(sec.prayer));
+    }
+  }
+  if (tail.length) appendBlocks_(pageId, tail);
+}
+
+/** 페이지 안의 템플릿 칸 찾기 */
+function readSlots_(pageId) {
+  return slotsFrom_(pageId, listChildren_(pageId));
+}
+function slotsFrom_(pageId, top) {
+  var f = { labels: {}, quote: null, anchor: null, todo: null, callout: null };
+  findSlots_(pageId, top, 0, f);
+  return f;
+}
+function findSlots_(parentId, blocks, depth, f) {
+  blocks.forEach(function (b, i) {
+    var text = blockText_(b), where = { block: b, parent: parentId, siblings: blocks, index: i };
+    if (b.type === 'image') { var lab = imageLabel_(b); if (lab && !f.labels[lab]) f.labels[lab] = where; }
+    if (!f.quote && b.type === 'quote') f.quote = b;
+    if (!f.anchor && b.type === 'paragraph' && /어떤 분이신가요/.test(text)) f.anchor = where;
+    if (!f.todo && b.type === 'to_do') f.todo = where;
+    if (!f.callout && b.type === 'callout') f.callout = b;
+    if (b.has_children && depth < 3 && (b.type === 'column_list' || b.type === 'column')) findSlots_(b.id, listChildren_(b.id), depth + 1, f);
   });
+  if (!f.anchor && f.labels.meditation && f.labels.meditation.parent === parentId) f.anchor = f.labels.meditation; // 안내 문구를 지운 템플릿
+}
+/** 안내 문구 뒤로 이어지는 같은 칸의 마지막 글 (다음 라벨 그림 전까지) */
+function lastFilled_(w) {
+  var last = w.block.id;
+  for (var j = w.index + 1; j < w.siblings.length; j++) {
+    var b = w.siblings[j];
+    if (b.type === 'image') break;
+    if (blockText_(b).trim()) last = b.id;
+  }
+  return last;
+}
+function lastOfType_(w, type) {
+  var last = w.block.id;
+  for (var j = w.index + 1; j < w.siblings.length && w.siblings[j].type === type; j++) last = w.siblings[j].id;
+  return last;
+}
+function isTodoPlaceholder_(b) { return /^\s*(오늘 붙잡고 살아갈 한 가지)?\s*$/.test(blockText_(b)); }
+function imageLabel_(b) {
+  var im = b.image || {}, url = (im.file && im.file.url) || (im.external && im.external.url) || '';
+  var name = (im.name || '') + ' ' + (im.caption || []).map(function (x) { return x.plain_text || ''; }).join('') + ' ' + decodeURIComponent(String(url).split('?')[0]);
+  var m = name.match(/label_(today|meditation|apply|prayer)\.svg/);
+  return m ? m[1] : '';
 }
 
 /* ------------------------------------------------------------------ stickers */
@@ -383,6 +456,7 @@ function readBlocks_(id, depth) {
     (res.results || []).forEach(function (b) {
       var t = b.type, v = b[t] || {};
       if (t === 'divider') { out.push({ type: 'divider' }); return; }
+      if (t === 'image') { var lab = imageLabel_(b); if (lab) out.push({ type: 'section', name: lab }); return; }
       if (v.rich_text) {
         var text = v.rich_text.map(function (x) { return x.plain_text || (x.text && x.text.content) || ''; }).join('');
         if (text) out.push({ type: t, text: text, checked: !!v.checked });
@@ -398,6 +472,35 @@ function readBlocks_(id, depth) {
 
 function quoteBlock_(text) {
   return { type: 'quote', quote: { rich_text: rt_(text), color: 'green_background' } };
+}
+function paraBlock_(text) { return { type: 'paragraph', paragraph: { rich_text: rt_(text) } }; }
+function todoBlock_(text) { return { type: 'to_do', to_do: { rich_text: rt_(text), checked: false } }; }
+function calloutBlock_(text) { return { type: 'callout', callout: { rich_text: rt_(text), icon: { type: 'emoji', emoji: '🕊️' }, color: 'brown_background' } }; }
+function blockText_(b) {
+  var v = b[b.type] || {};
+  return (v.rich_text || []).map(function (x) { return x.plain_text || (x.text && x.text.content) || ''; }).join('');
+}
+function patchText_(b, text) {
+  var body = {};
+  body[b.type] = { rich_text: rt_(text) };
+  return notion_('patch', '/blocks/' + b.id, body);
+}
+function listChildren_(id) {
+  var out = [], cursor = null;
+  for (var i = 0; i < 5; i++) {
+    var res = notion_('get', '/blocks/' + id + '/children?page_size=100' + (cursor ? '&start_cursor=' + encodeURIComponent(cursor) : ''));
+    out = out.concat(res.results || []);
+    if (!res.has_more) break;
+    cursor = res.next_cursor;
+  }
+  return out;
+}
+function insertAfter_(parentId, afterId, blocks) {
+  var after = afterId;
+  for (var j = 0; j < blocks.length; j += 100) {
+    var made = notion_('patch', '/blocks/' + parentId + '/children', { children: blocks.slice(j, j + 100), after: after }).results || [];
+    if (made.length) after = made[made.length - 1].id;
+  }
 }
 
 function textBlocks_(text) {

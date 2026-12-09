@@ -177,9 +177,23 @@ body.deco .toast{bottom:150px}
 .lined .empty{color:var(--muted)}
 .lined textarea{display:block;width:100%;min-height:256px;border:none;outline:none;resize:vertical;background:transparent;font:inherit;line-height:32px;color:inherit;padding:0}
 .lined textarea::placeholder{color:var(--muted)}
-.addbox{margin-top:12px}
-.addbox .lined{min-height:128px}
-.addbox textarea{min-height:128px}
+.addbox{margin-top:14px;padding-top:12px;border-top:1px dashed #D9D3C4}
+.sec{margin-bottom:12px}
+.sec .lined{min-height:0}
+.sec .lined textarea{min-height:0;resize:vertical}
+.sec textarea.ta-med{min-height:160px}
+.sec textarea.ta-app{min-height:64px}
+.pray{position:relative;background:#EEE5D5;background-image:var(--noise);border-radius:6px;padding:8px 12px 8px 40px;font:400 18px/28px var(--hand);color:var(--ink);white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere}
+.pray::before{content:"🕊️";position:absolute;left:12px;top:9px;font-size:16px;line-height:1}
+.pray p{margin:0}
+.pray textarea{display:block;width:100%;min-height:72px;border:none;outline:none;resize:vertical;background:transparent;font:inherit;line-height:28px;color:inherit;padding:0}
+.pray textarea::placeholder{color:var(--muted)}
+/* sticker rotate handle */
+.rot{position:fixed;z-index:41;width:0;height:0;pointer-events:none}
+.rot[hidden]{display:none}
+.rot-line{position:absolute;left:-1px;bottom:var(--half,30px);width:2px;height:20px;background:#8E9B78}
+.rot-knob{position:absolute;left:-15px;bottom:calc(var(--half,30px) + 16px);width:30px;height:30px;border-radius:50%;background:#fff;border:2px solid #8E9B78;display:grid;place-items:center;font:600 15px/1 var(--sans);color:var(--olive);cursor:grab;pointer-events:auto;touch-action:none;box-shadow:0 2px 6px rgba(0,0,0,.16)}
+.rot-knob:active{cursor:grabbing;background:#F3F1E8}
 .bar{grid-column:1/-1;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:10px 26px 18px;flex-wrap:wrap;position:relative;z-index:2}
 .bar .hint{margin-right:auto;font:300 12px var(--sans);color:var(--soft)}
 
@@ -219,10 +233,11 @@ body.deco .toast{bottom:150px}
   .pg{overflow:visible;padding:26px 20px 8px}
   .pg.left,.pg.right{padding-left:20px;padding-right:20px}
   .bigmemo{width:92%}
-  .chip input,.lined textarea,.bigmemo textarea.say{font-size:16px}
+  .chip input,.lined textarea,.bigmemo textarea.say,.pray textarea{font-size:16px}
   .lined textarea{font-size:18px}
   .bigmemo textarea.say{font-size:21px}
   .bar{padding:8px 16px 22px;position:sticky;bottom:0;background:linear-gradient(rgba(248,244,235,0),#F8F4EB 30%)}
+  .bar .hint{display:none}
   .stk-p{--sz:52px}
   .tray{padding:8px 10px 10px}
   .tray-head .hint{flex-basis:100%;order:3}
@@ -266,8 +281,8 @@ body.deco .toast{bottom:150px}
   </div>
   <div class="tray-list" id="trayList"></div>
 </div>
+<div class="rot" id="rotHandle" hidden><span class="rot-line"></span><span class="rot-knob" title="끌어서 돌리기">⟳</span></div>
 <div class="stk-bar" id="stkBar" hidden>
-  <button data-a="rl" title="왼쪽으로 돌리기">⟲</button><button data-a="rr" title="오른쪽으로 돌리기">⟳</button>
   <button data-a="sm" title="작게">－</button><button data-a="lg" title="크게">＋</button>
   <button data-a="rm" title="떼기">🗑</button>
 </div>
@@ -433,15 +448,29 @@ function leftPage(title,date,inner,extra){
 }
 function label(t,sub,tape){ return '<span class="label"><span class="tape-deco '+(tape||'t-cream')+'"></span>'+t+(sub?'<small>'+sub+'</small>':'')+'</span>'; }
 
+var PLACEHOLDERS=[/^본문을 읽고 마음에 닿은 구절을 옮겨 적어요$/,/^하나님은 어떤 분이신가요/,/^오늘 붙잡고 살아갈 한 가지$/,/^주님,?$/];
+function sectionInputs(pre){
+  return '<div class="sec">'+label('meditation','묵상','t-cream')+
+      '<div class="lined"><textarea id="'+pre+'Med" class="ta-med" placeholder="하나님은 어떤 분이신가요? 오늘 본문이 나에게 하시는 말씀은?"></textarea></div></div>'+
+    '<div class="sec">'+label('apply','적용','t-sage')+
+      '<div class="lined"><textarea id="'+pre+'App" class="ta-app" placeholder="오늘 붙잡고 살아갈 한 가지 (한 줄에 하나씩, 노션에선 체크박스)"></textarea></div></div>'+
+    '<div class="sec">'+label('prayer','기도','t-gingham')+
+      '<div class="pray"><textarea id="'+pre+'Pray" placeholder="주님,"></textarea></div></div>';
+}
+function sectionValues(pre){
+  var v=function(id){ var el=$(pre+id); return el?el.value:''; };
+  return { meditation:v('Med'), apply:v('App'), prayer:v('Pray') };
+}
+function hasText(p){ return !!((p.verse||'').trim()||(p.meditation||'').trim()||(p.apply||'').trim()||(p.prayer||'').trim()); }
+
 function openWrite(date){
   var b=bucket()||{passages:{}}, p=b.passages[date];
   state.current={mode:'write',date:date,passage:p||null};
   openBook(
     leftPage('<span class="chip">📖 <input id="fTitle" value="'+esc(p?p.title:'')+'" placeholder="본문 (예: 신 13:1-18)"></span>',date,
-      bigMemo(date,'<textarea class="say" id="fVerse" rows="5" placeholder="마음에 남은 한 구절이나 핵심을 적어 보세요. 이 메모가 달력에 붙어요."></textarea>'))+
-    '<section class="pg right">'+label('notes','오늘의 묵상','t-cream')+
-      '<div class="lined"><textarea id="fText" placeholder="자유롭게 적어 보세요."></textarea></div></section>'+
-    '<div class="bar"><span class="hint">메모는 노션 묵상노트에 저장돼요</span>'+
+      bigMemo(date,'<textarea class="say" id="fVerse" rows="5" placeholder="본문을 읽고 마음에 닿은 구절을 옮겨 적어요. 이 메모가 달력에 붙어요."></textarea>'))+
+    '<section class="pg right">'+sectionInputs('f')+'</section>'+
+    '<div class="bar"><span class="hint">노션 묵상노트에 ‘QT 노트’ 템플릿 칸 그대로 저장돼요</span>'+
       '<span id="nlink"><button class="btn" id="bNotion">노션에서 쓰기 ↗</button></span>'+
       '<button class="btn primary" id="bSave">메모 붙이기 📌</button></div>');
   setTimeout(function(){ var v=$('fVerse'); if(v) v.focus(); },50);
@@ -449,12 +478,13 @@ function openWrite(date){
   $('bNotion').onclick=createInNotion;
 }
 function payloadFromForm(){
-  var cur=state.current;
-  return { date:cur.date, title:($('fTitle').value||'').trim()||(cur.passage?cur.passage.title:'묵상'), verse:($('fVerse').value||'').trim(), text:$('fText').value||'', passageId:cur.passage?cur.passage.id:null };
+  var cur=state.current, sec=sectionValues('f');
+  return { date:cur.date, title:($('fTitle').value||'').trim()||(cur.passage?cur.passage.title:'묵상'), verse:($('fVerse').value||'').trim(),
+    meditation:sec.meditation, apply:sec.apply, prayer:sec.prayer, passageId:cur.passage?cur.passage.id:null };
 }
 function saveNew(){
   var p=payloadFromForm();
-  if(!p.verse && !p.text.trim()){ toast('메모나 묵상을 한 줄이라도 적어 주세요'); return; }
+  if(!hasText(p)){ toast('메모나 묵상을 한 줄이라도 적어 주세요'); return; }
   var btn=$('bSave'); btn.disabled=true; btn.textContent='붙이는 중…';
   call('apiSave',p).then(function(note){
     addNote(note); closeBook(); render(range()); pop(note.date); toast('메모를 붙였어요 📌');
@@ -486,17 +516,15 @@ function openDetail(date,idx){
     leftPage('<span class="chip">📖 '+esc(n.title||'')+'</span>',date,
       bigMemo(date,'<div class="say" id="vText">'+(n.verse?esc(n.verse):'<span style="opacity:.5">아직 중심말씀이 비어 있어요</span>')+'</div>')+
       (n.title?'<div class="ref">'+esc(n.title)+'</div>':''),tabs)+
-    '<section class="pg right">'+label('notes','묵상 노트','t-cream')+
-      '<div class="lined" id="body"><p class="empty">불러오는 중…</p></div>'+
-      '<div class="addbox" id="addbox" hidden>'+label('more','이어 쓰기','t-sage')+
-        '<div class="lined"><textarea id="fMore" placeholder="덧붙일 묵상을 적어 보세요."></textarea></div></div></section>'+
+    '<section class="pg right"><div id="body"><p class="empty" style="font:400 18px var(--hand);color:var(--muted)">불러오는 중…</p></div>'+
+      '<div class="addbox" id="addbox" hidden>'+sectionInputs('m')+'</div></section>'+
     '<div class="bar"><a class="btn" href="'+esc(n.url||'#')+'" target="_blank" rel="noopener">노션에서 열기 ↗</a>'+
       '<button class="btn" id="bEditVerse">메모 고치기</button>'+
       '<button class="btn primary" id="bMore">✎ 이어 쓰기</button></div>');
   [].forEach.call($('book').querySelectorAll('.tabs button'),function(t){ t.onclick=function(){ openDetail(date,+t.dataset.i); }; });
   $('bMore').onclick=function(){
     var box=$('addbox');
-    if(box.hidden){ box.hidden=false; $('fMore').focus(); this.textContent='저장'; return; }
+    if(box.hidden){ box.hidden=false; $('mMed').focus(); box.scrollIntoView({block:'nearest'}); this.textContent='저장'; return; }
     saveMore();
   };
   $('bEditVerse').onclick=function(){
@@ -507,27 +535,53 @@ function openDetail(date,idx){
   };
   call('apiNote',n.id).then(function(full){
     if(!state.current||state.current.note!==n) return;
-    $('body').innerHTML=bodyHTML(full.blocks||[]);
+    $('body').innerHTML=detailBody(full.blocks||[]);
   }).catch(function(err){ var el=$('body'); if(el) el.innerHTML='<p class="empty">'+esc(friendly(err))+'</p>'; });
 }
-function bodyHTML(blocks){
-  var out=blocks.filter(function(b){ return b.text || b.type==='divider'; }).map(function(b){
+/* split the note into the template's sections using the label pictures (Meditation / Apply / Prayer) */
+function sectionsOf(blocks,verse){
+  var cur='notes', out={ today:[], meditation:[], apply:[], prayer:[], notes:[] };
+  var marked=blocks.some(function(b){ return b.type==='section'; });
+  blocks.forEach(function(b){
+    if(b.type==='section'){ cur=b.name; return; }
+    var t=(b.text||'').trim(); if(!t&&b.type!=='divider') return;
+    if(PLACEHOLDERS.some(function(r){ return r.test(t); })) return;
+    if(b.type==='quote'&&verse&&t===verse) return;          // the memo already shows it
+    if(!marked){                                            // a note made without the template
+      var k=b.type==='to_do'?'apply':b.type==='callout'?'prayer':b.type==='quote'?'today':'meditation';
+      out[k].push(b); return;
+    }
+    (out[cur]||out.notes).push(b);
+  });
+  return out;
+}
+function linesHTML(list){
+  return list.map(function(b){
     if(b.type==='divider') return '<p class="empty">— — —</p>';
     var t=esc(b.text);
-    if(b.type==='quote'||b.type==='callout') return '<p class="q">'+t+'</p>';
+    if(b.type==='quote') return '<p class="q">'+t+'</p>';
     if(/^heading/.test(b.type)) return '<p class="h">'+t+'</p>';
     if(b.type==='bulleted_list_item') return '<p>• '+t+'</p>';
     if(b.type==='numbered_list_item') return '<p>· '+t+'</p>';
     if(b.type==='to_do') return '<p>'+(b.checked?'☑ ':'☐ ')+t+'</p>';
     return '<p>'+t+'</p>';
-  });
-  return out.length?out.join(''):'<p class="empty">아직 적은 묵상이 없어요. ‘이어 쓰기’로 적어 보세요.</p>';
+  }).join('');
+}
+function detailBody(blocks){
+  var verse=((state.current&&state.current.note.verse)||'').trim(), s=sectionsOf(blocks,verse);
+  var part=function(lab,sub,tape,list,cls){ return list.length?'<div class="sec">'+label(lab,sub,tape)+'<div class="'+cls+'">'+linesHTML(list)+'</div></div>':''; };
+  var h=part('today\'s word','오늘의 말씀','t-cream',s.today,'lined')+
+    part('meditation','묵상','t-cream',s.meditation,'lined')+
+    part('apply','적용','t-sage',s.apply,'lined')+
+    part('prayer','기도','t-gingham',s.prayer,'pray')+
+    part('notes','노트','t-cream',s.notes,'lined');
+  return h||'<p class="empty" style="font:400 18px var(--hand);color:var(--muted)">아직 적은 묵상이 없어요. ‘이어 쓰기’로 적어 보세요.</p>';
 }
 function saveMore(){
-  var cur=state.current, text=$('fMore').value;
-  if(!text.trim()){ toast('덧붙일 내용을 적어 주세요'); return; }
+  var cur=state.current, sec=sectionValues('m');
+  if(!hasText(sec)){ toast('덧붙일 내용을 적어 주세요'); return; }
   var btn=$('bMore'); btn.disabled=true; btn.textContent='저장 중…';
-  call('apiSave',{ id:cur.note.id, text:text }).then(function(){
+  call('apiSave',{ id:cur.note.id, meditation:sec.meditation, apply:sec.apply, prayer:sec.prayer }).then(function(){
     toast('이어 썼어요 ✎'); openDetail(cur.date,cur.idx);
   }).catch(function(err){ btn.disabled=false; btn.textContent='저장'; toast(friendly(err)); });
 }
@@ -669,15 +723,42 @@ function select(id,keep){
   if(!el){ if(!keep) state.sel=null; hideBar(); return; }
   el.classList.add('sel');
   var r=el.getBoundingClientRect(), bar=$('stkBar'); bar.hidden=false;
-  var w=bar.offsetWidth||190, top=r.top-48; if(top<6) top=r.bottom+10;
+  var w=bar.offsetWidth||140, bh=bar.offsetHeight||44, top=r.bottom+10;
+  var trayTop=state.deco&&!$('tray').hidden?$('tray').getBoundingClientRect().top:window.innerHeight;
+  if(top+bh>trayTop-4) top=Math.max(6,r.top-bh-56);
   bar.style.left=Math.max(6,Math.min(window.innerWidth-w-6,r.left+r.width/2-w/2))+'px'; bar.style.top=top+'px';
+  var f=findSticker(id); if(f) placeHandle(el,f.s);
 }
-function hideBar(){ $('stkBar').hidden=true; }
+function hideBar(){ $('stkBar').hidden=true; $('rotHandle').hidden=true; }
+/* rotate handle: sits above the sticker's top and turns with it */
+function placeHandle(el,s){
+  var h=$('rotHandle'), r=el.getBoundingClientRect();
+  h.style.left=(r.left+r.width/2)+'px'; h.style.top=(r.top+r.height/2)+'px';
+  h.style.setProperty('--half',(el.offsetHeight*s.s/2+4)+'px');
+  h.style.transform='rotate('+s.r+'deg)'; h.hidden=false;
+}
+$('rotHandle').addEventListener('pointerdown',function(e){
+  var knob=e.target.closest('.rot-knob'); if(!knob||!state.sel) return;
+  var f=findSticker(state.sel), el=f&&stickerEl(f.s.id); if(!el) return;
+  e.preventDefault(); e.stopPropagation();
+  var s=f.s, r=el.getBoundingClientRect(), cx=r.left+r.width/2, cy=r.top+r.height/2;
+  try{ knob.setPointerCapture(e.pointerId); }catch(err){}
+  $('stkBar').hidden=true;
+  var move=function(ev){
+    var a=Math.atan2(ev.clientY-cy,ev.clientX-cx)*180/Math.PI+90;
+    a=((a+540)%360)-180; if(Math.abs(a)<4) a=0;
+    s.r=Math.round(a); el.style.setProperty('--r',s.r+'deg'); $('rotHandle').style.transform='rotate('+s.r+'deg)';
+  };
+  var up=function(){
+    knob.removeEventListener('pointermove',move); knob.removeEventListener('pointerup',up); knob.removeEventListener('pointercancel',up);
+    select(s.id); saveSticker(s);
+  };
+  knob.addEventListener('pointermove',move); knob.addEventListener('pointerup',up); knob.addEventListener('pointercancel',up);
+});
 $('stkBar').addEventListener('click',function(e){
   var a=e.target.closest('button'); if(!a||!state.sel) return;
   var f=findSticker(state.sel); if(!f) return; var s=f.s, act=a.dataset.a;
   if(act==='rm'){ removeSticker(s.id); return; }
-  if(act==='rl') s.r=Math.max(-180,s.r-15); if(act==='rr') s.r=Math.min(180,s.r+15);
   if(act==='sm') s.s=Math.max(.3,Math.round(s.s/1.15*100)/100); if(act==='lg') s.s=Math.min(3,Math.round(s.s*1.15*100)/100);
   var el=stickerEl(s.id); if(el){ el.style.setProperty('--r',s.r+'deg'); el.style.setProperty('--s',s.s); }
   select(s.id); saveSticker(s);
