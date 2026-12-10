@@ -57,12 +57,7 @@ button{font:inherit;color:inherit}
 [data-theme=dark] .kraftbg{opacity:.9}
 [data-theme=dark] .btn.primary{background:#7A8058;border-color:#7A8058}
 [data-theme=dark] .btn.primary:hover{background:#868C63}
-.seg{display:inline-flex;align-items:center;gap:2px;padding:2px;border:1px solid var(--line);border-radius:999px;background:var(--surface)}
-.seg span{font:500 12px var(--sans);color:var(--soft);padding:0 6px 0 9px}
-.seg button{border:none;background:transparent;border-radius:999px;padding:5px 11px;font:500 12.5px var(--sans);color:var(--soft);cursor:pointer}
-.seg button:hover{color:var(--ink)}
-.seg button[aria-checked=true]{background:var(--olive);color:#fff}
-[data-theme=dark] .seg button[aria-checked=true]{background:#7A8058}
+.theme-btn{font-size:15px;flex:none}
 /* 복사할 때 칸 제목·체크 표시는 빼고 글만 */
 .label,.tabs,.ck,.close{-webkit-user-select:none;user-select:none}
 .ro-note{margin:4px 2px 0;font:300 11.5px var(--sans);color:var(--muted)}
@@ -352,7 +347,7 @@ body.deco .toast{bottom:150px}
   <div class="tray-head">
     <b>stickers</b>
     <span class="hint" id="trayHint">끌어다 날짜 칸에 붙이세요 · 휴대폰은 스티커를 고르고 칸을 톡</span>
-    <div class="seg" id="themeSeg" role="radiogroup" aria-label="테마"><span>테마</span><button data-m="auto" role="radio">자동</button><button data-m="light" role="radio">밝게</button><button data-m="dark" role="radio">어둡게</button></div>
+    <button class="icon-btn theme-btn" id="themeBtn" aria-label="테마"></button>
     <button class="btn" id="manageBtn">✎ 정리</button>
     <label class="btn">＋ 이미지 올리기<input type="file" id="stkFile" accept="image/png,image/webp,image/jpeg,image/gif" multiple hidden></label>
     <button class="btn primary" id="decoDone">완료</button>
@@ -1049,15 +1044,13 @@ $('decoBtn').onclick=function(){ setDeco(!state.deco); };
 $('decoDone').onclick=function(){ setDeco(false); };
 
 /* ---------- 테마 (꾸미기 안): 자동 · 밝게 · 어둡게 — Apps Script 에 저장돼 어느 브라우저에서나 같아요 ---------- */
-var THEME_NAME={auto:'자동 (기기 설정 따라)',light:'밝게',dark:'어둡게'};
+var THEME_ORDER=['auto','light','dark'], THEME_ICON={auto:'◐',light:'☀',dark:'☾'}, THEME_NAME={auto:'자동',light:'밝게',dark:'어둡게'};
 function showTheme(){
-  var m=QT_THEME.get();
-  [].forEach.call($('themeSeg').querySelectorAll('button'),function(b){ b.setAttribute('aria-checked',b.dataset.m===m?'true':'false'); });
-  $('themeSeg').title='테마: '+THEME_NAME[m];
+  var m=QT_THEME.get(), b=$('themeBtn');
+  b.textContent=THEME_ICON[m]; b.title='테마: '+THEME_NAME[m]; b.setAttribute('aria-label','테마: '+THEME_NAME[m]);
 }
-$('themeSeg').addEventListener('click',function(e){
-  var b=e.target.closest('button[data-m]'); if(!b) return;
-  var m=b.dataset.m, before=QT_THEME.get(); if(m===before) return;
+$('themeBtn').addEventListener('click',function(){
+  var m=THEME_ORDER[(THEME_ORDER.indexOf(QT_THEME.get())+1)%THEME_ORDER.length];
   QT_THEME.set(m); showTheme(); toast('테마: '+THEME_NAME[m]);
   state.prefs=Object.assign({},state.prefs||{},{theme:m}); keepCache();
   call('apiSetPrefs',{theme:m}).catch(function(err){ toast(friendly(err)); });
