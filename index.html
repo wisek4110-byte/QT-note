@@ -11,7 +11,10 @@
   try{ saved=localStorage.getItem('qt-theme'); }catch(e){}
   var mode=q||saved||'auto', mq=window.matchMedia?matchMedia('(prefers-color-scheme: dark)'):null;
   function apply(){ var dark=mode==='dark'||(mode==='auto'&&mq&&mq.matches); document.documentElement.setAttribute('data-theme',dark?'dark':'light'); document.documentElement.setAttribute('data-mode',mode); }
-  window.QT_THEME={ get:function(){ return mode; }, set:function(m){ mode=m; try{ localStorage.setItem('qt-theme',m); }catch(e){} apply(); } };
+  window.QT_THEME={ get:function(){ return mode; }, fixed:!!q,
+    set:function(m){ mode=m; try{ localStorage.setItem('qt-theme',m); }catch(e){} apply(); },
+    /* Apps Script 에 저장된 테마 (모든 브라우저 공통). 주소의 ?theme= 가 있으면 그게 먼저 */
+    fromServer:function(m){ if(q||!/^(auto|light|dark)$/.test(m||'')||m===mode) return false; this.set(m); return true; } };
   if(mq){ var on=function(){ if(mode==='auto') apply(); }; if(mq.addEventListener) mq.addEventListener('change',on); else if(mq.addListener) mq.addListener(on); }
   apply();
 })();
@@ -54,7 +57,12 @@ button{font:inherit;color:inherit}
 [data-theme=dark] .kraftbg{opacity:.9}
 [data-theme=dark] .btn.primary{background:#7A8058;border-color:#7A8058}
 [data-theme=dark] .btn.primary:hover{background:#868C63}
-.theme-btn{font-size:15px}
+.seg{display:inline-flex;align-items:center;gap:2px;padding:2px;border:1px solid var(--line);border-radius:999px;background:var(--surface)}
+.seg span{font:500 12px var(--sans);color:var(--soft);padding:0 6px 0 9px}
+.seg button{border:none;background:transparent;border-radius:999px;padding:5px 11px;font:500 12.5px var(--sans);color:var(--soft);cursor:pointer}
+.seg button:hover{color:var(--ink)}
+.seg button[aria-checked=true]{background:var(--olive);color:#fff}
+[data-theme=dark] .seg button[aria-checked=true]{background:#7A8058}
 /* 복사할 때 칸 제목·체크 표시는 빼고 글만 */
 .label,.tabs,.ck,.close{-webkit-user-select:none;user-select:none}
 .ro-note{margin:4px 2px 0;font:300 11.5px var(--sans);color:var(--muted)}
@@ -324,7 +332,6 @@ body.deco .toast{bottom:150px}
     </div>
     <div class="ctrl">
       <span class="status" id="status"></span>
-      <button class="icon-btn theme-btn" id="themeBtn" aria-label="밝게·어둡게"></button>
       <button class="icon-btn" id="prev" aria-label="이전 2주">‹</button>
       <button class="btn" id="goToday">오늘</button>
       <button class="icon-btn" id="next" aria-label="다음 2주">›</button>
@@ -345,6 +352,7 @@ body.deco .toast{bottom:150px}
   <div class="tray-head">
     <b>stickers</b>
     <span class="hint" id="trayHint">끌어다 날짜 칸에 붙이세요 · 휴대폰은 스티커를 고르고 칸을 톡</span>
+    <div class="seg" id="themeSeg" role="radiogroup" aria-label="테마"><span>테마</span><button data-m="auto" role="radio">자동</button><button data-m="light" role="radio">밝게</button><button data-m="dark" role="radio">어둡게</button></div>
     <button class="btn" id="manageBtn">✎ 정리</button>
     <label class="btn">＋ 이미지 올리기<input type="file" id="stkFile" accept="image/png,image/webp,image/jpeg,image/gif" multiple hidden></label>
     <button class="btn primary" id="decoDone">완료</button>
@@ -440,6 +448,7 @@ function index(data){
   if(data.library) state.lib=data.library;
   if(Array.isArray(data.hidden)) state.hidden=data.hidden;
   if('sections' in data) state.sections=data.sections;
+  if(data.prefs&&typeof data.prefs==='object'){ state.prefs=data.prefs; if(QT_THEME.fromServer(data.prefs.theme)) showTheme(); }
   return { notes:notes, passages:passages, stickers:stickers, warn:data.warn };
 }
 function load(force){
@@ -1005,7 +1014,7 @@ function removeSticker(id){
 function keepCache(){
   if(!API) return; var r=range(), b=bucket(); if(!b) return;
   var flat=function(m){ return [].concat.apply([],Object.keys(m||{}).map(function(k){ return m[k]; })); };
-  store(r.start+'_'+r.end,{ notes:flat(b.notes), passages:flat(b.passages).filter(Boolean), stickers:flat(b.stickers).filter(function(s){ return String(s.id).indexOf('tmp')!==0; }), library:state.lib, hidden:state.hidden||[], sections:state.sections });
+  store(r.start+'_'+r.end,{ notes:flat(b.notes), passages:flat(b.passages).filter(Boolean), stickers:flat(b.stickers).filter(function(s){ return String(s.id).indexOf('tmp')!==0; }), library:state.lib, hidden:state.hidden||[], sections:state.sections, prefs:state.prefs||{} });
 }
 
 /* upload */
@@ -1039,13 +1048,21 @@ function markUploading(){ [].forEach.call(document.querySelectorAll('#trayList .
 $('decoBtn').onclick=function(){ setDeco(!state.deco); };
 $('decoDone').onclick=function(){ setDeco(false); };
 
-/* ---------- 밝게 / 어둡게 ---------- */
-(function(){
-  var order=['auto','light','dark'], icon={auto:'◐',light:'☀',dark:'☾'}, name={auto:'자동 (기기 설정 따라)',light:'밝게',dark:'어둡게'}, b=$('themeBtn');
-  function show(){ var m=QT_THEME.get(); b.textContent=icon[m]; b.title='화면: '+name[m]+' · 눌러서 바꾸기'; }
-  b.onclick=function(){ var m=order[(order.indexOf(QT_THEME.get())+1)%order.length]; QT_THEME.set(m); show(); toast('화면: '+name[m]); };
-  show();
-})();
+/* ---------- 테마 (꾸미기 안): 자동 · 밝게 · 어둡게 — Apps Script 에 저장돼 어느 브라우저에서나 같아요 ---------- */
+var THEME_NAME={auto:'자동 (기기 설정 따라)',light:'밝게',dark:'어둡게'};
+function showTheme(){
+  var m=QT_THEME.get();
+  [].forEach.call($('themeSeg').querySelectorAll('button'),function(b){ b.setAttribute('aria-checked',b.dataset.m===m?'true':'false'); });
+  $('themeSeg').title='테마: '+THEME_NAME[m];
+}
+$('themeSeg').addEventListener('click',function(e){
+  var b=e.target.closest('button[data-m]'); if(!b) return;
+  var m=b.dataset.m, before=QT_THEME.get(); if(m===before) return;
+  QT_THEME.set(m); showTheme(); toast('테마: '+THEME_NAME[m]);
+  state.prefs=Object.assign({},state.prefs||{},{theme:m}); keepCache();
+  call('apiSetPrefs',{theme:m}).catch(function(err){ toast(friendly(err)); });
+});
+showTheme();
 /* ---------- events ---------- */
 $('grid').addEventListener('click',function(e){
   var c=e.target.closest('.cell'); if(!c) return;

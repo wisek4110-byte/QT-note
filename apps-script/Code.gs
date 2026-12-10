@@ -40,7 +40,7 @@ function doPost(e) {
     var fns = {
       apiRange: apiRange, apiNote: apiNote, apiSave: apiSave, apiCreateInNotion: apiCreateInNotion,
       apiUploadSticker: apiUploadSticker, apiPlaceSticker: apiPlaceSticker,
-      apiUpdateSticker: apiUpdateSticker, apiRemoveSticker: apiRemoveSticker, apiSetHidden: apiSetHidden,
+      apiUpdateSticker: apiUpdateSticker, apiRemoveSticker: apiRemoveSticker, apiSetHidden: apiSetHidden, apiSetPrefs: apiSetPrefs,
       apiEditNote: apiEditNote
     };
     if (!Object.prototype.hasOwnProperty.call(fns, req.fn)) throw new Error('unknown function');
@@ -229,6 +229,37 @@ function apiSetHidden(key, src, hide) {
   }
 }
 
+/**
+ * 위젯 꾸미기 설정 (테마 등). 브라우저가 아니라 Apps Script 에 저장해서
+ * 시크릿 모드·다른 브라우저·다른 기기에서도 똑같이 유지돼요.
+ */
+var PREF_KEYS = { theme: ['auto', 'light', 'dark'] };
+function apiSetPrefs(key, p) {
+  checkKey_(key);
+  p = p || {};
+  var lock = LockService.getScriptLock();
+  lock.waitLock(5000);
+  try {
+    var cur = prefs_();
+    Object.keys(PREF_KEYS).forEach(function (k) {
+      if (p[k] !== undefined) {
+        if (PREF_KEYS[k].indexOf(p[k]) < 0) throw new Error('알 수 없는 설정값이에요: ' + k);
+        cur[k] = p[k];
+      }
+    });
+    PropertiesService.getScriptProperties().setProperty('WIDGET_PREFS', JSON.stringify(cur));
+    return cur;
+  } finally {
+    lock.releaseLock();
+  }
+}
+function prefs_() {
+  try {
+    var v = JSON.parse(PropertiesService.getScriptProperties().getProperty('WIDGET_PREFS') || '{}');
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  } catch (e) { return {}; }
+}
+
 function hiddenList_() {
   try {
     var v = JSON.parse(PropertiesService.getScriptProperties().getProperty('HIDDEN_STICKERS') || '[]');
@@ -284,7 +315,7 @@ function loadRange_(start, end) {
       warn.push('QT 스티커를 읽지 못했어요. — ' + err.message);
     }
   }
-  return { notes: notes, passages: passages, stickers: stickers, library: library, hidden: hiddenList_(), sections: templateSections_(), warn: warn.join(' / ') };
+  return { notes: notes, passages: passages, stickers: stickers, library: library, hidden: hiddenList_(), prefs: prefs_(), sections: templateSections_(), warn: warn.join(' / ') };
 }
 
 function noteSummary_(page) {
