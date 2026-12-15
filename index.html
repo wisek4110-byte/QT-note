@@ -155,7 +155,7 @@ button{font:inherit;color:inherit}
 .grid.loading .cell{opacity:.45;pointer-events:none}
 .notice{margin:8px 0 10px;padding:10px 14px;border-radius:8px;background:var(--notice-bg);border:1px dashed var(--notice-bd);font:400 13px/1.5 var(--sans);color:var(--notice-c)}
 .notice button{margin-left:8px}
-.toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,20px);background:#4E5440;color:#F6F3EA;padding:9px 16px;border-radius:999px;font:500 13px var(--sans);opacity:0;transition:all .25s;z-index:50;pointer-events:none}
+.toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,20px);background:#4E5440;color:#F6F3EA;padding:9px 16px;border-radius:999px;font:500 13px var(--sans);opacity:0;transition:all .25s;z-index:70;pointer-events:none}
 .toast.on{opacity:1;transform:translate(-50%,0)}
 /* ---------- stickers ---------- */
 .stickers{position:absolute;inset:0;pointer-events:none;z-index:4}
@@ -163,6 +163,32 @@ button{font:inherit;color:inherit}
 body.deco .stk-p{pointer-events:auto;cursor:grab;touch-action:none}
 body.deco .stk-p.sel{outline:2px dashed #8E9B78;outline-offset:4px;border-radius:6px}
 body.deco .cell{cursor:copy}
+/* 날짜 칸 배경: 메모·스티커 뒤에 깔리고, 날짜 숫자는 읽히게 위쪽만 살짝 밝혀요 */
+:root{--wash:rgba(255,255,255,.72)}
+[data-theme=dark]{--wash:rgba(25,25,25,.72)}
+.cell>.head,.cell>.body{position:relative;z-index:1}
+.cell-bg{position:absolute;inset:0;z-index:0;border-radius:inherit;overflow:hidden;pointer-events:none}
+.cell-bg i{position:absolute;inset:0;background-size:cover;background-position:50% var(--by,50%);opacity:var(--bo,.6)}
+.cell-bg::after{content:"";position:absolute;inset:0;background:linear-gradient(var(--wash),transparent 30%)}
+.bg-btn{display:none;position:absolute;right:6px;bottom:6px;z-index:5;width:30px;height:30px;padding:0;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:14px;line-height:1;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.1)}
+.bg-btn:hover{border-color:var(--olive)}
+body.deco .bg-btn{display:grid;place-items:center}
+/* 칸 꾸미기 창 */
+.bg-sheet{z-index:60}
+.bgs-card{gap:12px}
+.bgs-top{display:flex;gap:14px;align-items:stretch}
+.bgs-prev{position:relative;flex:none;width:96px;height:124px;border-radius:6px;overflow:hidden;border:1px solid var(--line);background:var(--surface)}
+.bgs-prev .cell-bg{border-radius:0}
+.bgs-prev b{position:absolute;left:10px;top:8px;z-index:1;font:300 22px/1 var(--sans);color:var(--numc)}
+.bgs-actions{display:flex;flex-direction:column;gap:8px;justify-content:center;min-width:0}
+.bgs-label{font:500 12px var(--sans);color:var(--soft);margin:2px 0 -4px}
+.bgs-lib{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 4px}
+.bgs-lib button{flex:none;width:58px;height:58px;border-radius:10px;border:1px solid var(--hair);background:var(--surface) center/cover no-repeat;cursor:pointer}
+.bgs-lib button.on{outline:2px solid var(--olive);outline-offset:1px}
+.bgs-empty{font:300 12px/1.5 var(--sans);color:var(--muted);margin:0}
+.bgs-o{display:flex;gap:6px}
+.bgs-o button{flex:1;border:1px solid var(--line);background:var(--surface);color:var(--soft);border-radius:999px;padding:6px 0;font:500 12.5px var(--sans);cursor:pointer}
+.bgs-o button.on{background:var(--olive);border-color:var(--olive);color:#fff}
 body.deco .cell:hover{background:var(--tint)}
 body.deco .add{display:none}
 body.deco #app{padding-bottom:170px}
@@ -315,6 +341,7 @@ body.deco .toast{bottom:150px}
   .bar .hint{display:none}
   .stk-p{--sz:52px}
   .tray{padding:8px 10px 10px}
+  .bg-btn{right:4px;bottom:auto;top:10px}
   .tray-head .hint{flex-basis:100%;order:3}
   .stk{width:58px;height:58px}
   .stk img{max-width:46px;max-height:46px}
@@ -345,6 +372,7 @@ body.deco .toast{bottom:150px}
 <div class="overlay" id="overlay" hidden>
   <div class="book" id="book" role="dialog" aria-modal="true"></div>
 </div>
+<div class="share bg-sheet" id="bgSheet" hidden></div>
 <div class="toast" id="toast"></div>
 <div class="tray" id="tray" hidden>
   <div class="tray-head">
@@ -441,13 +469,14 @@ function index(data){
   var notes={}, passages={};
   (data.notes||[]).forEach(function(n){ if(!n.date) return; (notes[n.date]=notes[n.date]||[]).push(n); });
   (data.passages||[]).forEach(function(p){ if(p.date && !passages[p.date]) passages[p.date]=p; });
-  var stickers={};
+  var stickers={}, bgs={};
   (data.stickers||[]).forEach(function(s){ if(s.date) (stickers[s.date]=stickers[s.date]||[]).push(s); });
+  (data.bgs||[]).forEach(function(g){ if(g.date) bgs[g.date]=g; });
   if(data.library) state.lib=data.library;
   if(Array.isArray(data.hidden)) state.hidden=data.hidden;
   if('sections' in data) state.sections=data.sections;
   if(data.prefs&&typeof data.prefs==='object'){ state.prefs=data.prefs; if(QT_THEME.fromServer(data.prefs.theme)) showTheme(); }
-  return { notes:notes, passages:passages, stickers:stickers, warn:data.warn };
+  return { notes:notes, passages:passages, stickers:stickers, bgs:bgs, warn:data.warn };
 }
 function load(force){
   var r=range(), k=r.start+'_'+r.end;
@@ -491,7 +520,7 @@ function render(r){
   for(var i=0;i<14;i++){
     var ds=ymd(d), notes=b.notes[ds]||[], p=b.passages[ds], day=d.getUTCDate(), wd=d.getUTCDay();
     var cls='cell'+(wd===0?' sun':'')+(ds===state.today?' today':'');
-    html+='<div class="'+cls+'" data-date="'+ds+'" title="'+esc(p?p.title:'')+'">'+
+    html+='<div class="'+cls+'" data-date="'+ds+'" title="'+esc(p?p.title:'')+'">'+cellBgHTML(b.bgs&&b.bgs[ds])+
       '<div class="head"><span><span class="num">'+day+'</span>'+((day===1||i===0)?'<span class="mon">'+(d.getUTCMonth()+1)+'월</span>':'')+'</span>'+
       '<span class="dow">'+DOWE[wd]+'</span>'+(p?'<span class="psg">'+esc(p.title)+'</span>':'')+'</div>'+
       '<div class="body">'+(p?'<span class="psg-m">📖 '+esc(p.title)+'</span>':'');
@@ -503,7 +532,7 @@ function render(r){
     } else {
       html+='<span class="add">+ 기록하기</span>';
     }
-    html+='</div>'+stickersHTML(b.stickers&&b.stickers[ds])+'</div>';
+    html+='</div>'+stickersHTML(b.stickers&&b.stickers[ds])+'<button class="bg-btn" type="button" title="이 칸 꾸미기 (배경)" aria-label="이 칸 꾸미기">🖼</button></div>';
     d=addDays(d,1);
   }
   $('grid').innerHTML=html;
@@ -1012,10 +1041,95 @@ function removeSticker(id){
 function keepCache(){
   if(!API) return; var r=range(), b=bucket(); if(!b) return;
   var flat=function(m){ return [].concat.apply([],Object.keys(m||{}).map(function(k){ return m[k]; })); };
-  store(r.start+'_'+r.end,{ notes:flat(b.notes), passages:flat(b.passages).filter(Boolean), stickers:flat(b.stickers).filter(function(s){ return String(s.id).indexOf('tmp')!==0; }), library:state.lib, hidden:state.hidden||[], sections:state.sections, prefs:state.prefs||{} });
+  store(r.start+'_'+r.end,{ notes:flat(b.notes), passages:flat(b.passages).filter(Boolean), stickers:flat(b.stickers).filter(function(s){ return String(s.id).indexOf('tmp')!==0; }), bgs:flat(b.bgs).filter(function(g){ return String(g.id).indexOf('tmp')!==0; }).map(function(g){ var c=Object.assign({},g); delete c.preview; return c; }), library:state.lib, hidden:state.hidden||[], sections:state.sections, prefs:state.prefs||{} });
 }
 
 /* upload */
+/* ---------- 날짜 칸 꾸미기 (배경): 올린 이미지 또는 갤러리 사진 ---------- */
+var BG_LEVELS=[{o:.35,name:'연하게'},{o:.6,name:'보통'},{o:.9,name:'진하게'}];
+function bgUrl(g){ return g?(g.preview||g.url||srcUrl(g.src)):''; }
+function cellBgHTML(g){
+  var u=bgUrl(g); if(!u) return '';
+  return '<span class="cell-bg"><i style="background-image:url(\''+esc(u).replace(/'/g,'%27')+'\');--bo:'+(g.o||.6)+';--by:'+(g.y==null?50:g.y)+'%"></i></span>';
+}
+function bgOf(date){ var b=bucket(); return b&&b.bgs?b.bgs[date]:null; }
+function setBgLocal(date,g){
+  var b=bucket(); if(!b) return; b.bgs=b.bgs||{};
+  if(g) b.bgs[date]=g; else delete b.bgs[date];
+  render(range()); if(state.bgDate===date) paintBgSheet();
+}
+function openBgSheet(date){
+  state.bgDate=date; $('bgSheet').hidden=false; paintBgSheet();
+}
+function closeBgSheet(){ $('bgSheet').hidden=true; state.bgDate=null; }
+function paintBgSheet(){
+  var date=state.bgDate, g=bgOf(date), d=new Date(date+'T00:00:00Z'), o=g?g.o:.6;
+  var mine=state.lib.filter(function(l){ return !l.uploading&&l.url; });
+  $('bgSheet').innerHTML='<div class="share-card bgs-card" role="dialog" aria-label="칸 꾸미기">'+
+    '<div class="share-head"><b>day</b><small>'+(d.getUTCMonth()+1)+'월 '+d.getUTCDate()+'일 칸 배경 · 메모와 스티커 뒤에 깔려요</small></div>'+
+    '<div class="bgs-top"><div class="bgs-prev">'+cellBgHTML(g)+'<b>'+d.getUTCDate()+'</b></div>'+
+      '<div class="bgs-actions"><label class="btn primary">📷 갤러리에서 사진 고르기<input type="file" id="bgFile" accept="image/*" hidden></label>'+
+      (g?'<button class="btn" id="bgRemove" type="button">배경 지우기</button>':'')+'</div></div>'+
+    '<p class="bgs-label">올린 이미지로</p>'+
+    (mine.length?'<div class="bgs-lib">'+mine.map(function(l){ return '<button type="button" data-src="'+esc(l.id)+'" title="'+esc(l.name||'')+'" class="'+(g&&g.src===l.id?'on':'')+'" style="background-image:url(\''+esc(l.url).replace(/'/g,'%27')+'\')"></button>'; }).join('')+'</div>'
+      :'<p class="bgs-empty">꾸미기의 ‘＋ 이미지 올리기’로 올린 이미지가 여기 보여요.</p>')+
+    '<p class="bgs-label">진하기</p>'+
+    '<div class="bgs-o">'+BG_LEVELS.map(function(L){ return '<button type="button" data-o="'+L.o+'" class="'+(Math.abs(o-L.o)<.05?'on':'')+'"'+(g?'':' disabled')+'>'+L.name+'</button>'; }).join('')+'</div>'+
+    '<div class="share-btns"><button class="btn" id="bgClose" type="button">닫기</button></div></div>';
+}
+$('bgSheet').addEventListener('click',function(e){
+  var date=state.bgDate; if(!date) return;
+  if(e.target===this||e.target.closest('#bgClose')){ closeBgSheet(); return; }
+  var lib=e.target.closest('.bgs-lib button');
+  if(lib){ putBg(date,{ src:lib.dataset.src }); return; }
+  var lv=e.target.closest('.bgs-o button');
+  if(lv&&!lv.disabled){ var g=bgOf(date); if(!g) return; g.o=+lv.dataset.o; setBgLocal(date,g); saveBgLevel(g); return; }
+  if(e.target.closest('#bgRemove')){
+    var cur=bgOf(date); if(!cur) return; setBgLocal(date,null); toast('배경을 지웠어요');
+    if(String(cur.id).indexOf('tmp')!==0) call('apiRemoveSticker',cur.id).then(keepCache).catch(function(err){ setBgLocal(date,cur); toast(friendly(err)); });
+  }
+});
+$('bgSheet').addEventListener('change',function(e){
+  if(e.target.id!=='bgFile') return;
+  var file=e.target.files&&e.target.files[0], date=state.bgDate; e.target.value=''; if(!file||!date) return;
+  prepPhoto(file).then(function(img){ putBg(date,{ data:img.data, type:img.type, name:img.name, preview:img.preview }); }).catch(function(err){ toast(friendly(err)); });
+});
+function putBg(date,pick){
+  var before=bgOf(date), o=before?before.o:.6;
+  var tmp={ id:'tmpbg'+Date.now(), date:date, src:pick.src||'photo', preview:pick.preview||'', o:o, y:50 };
+  setBgLocal(date,tmp); toast(pick.data?'사진을 올리는 중…':'칸을 꾸미는 중…');
+  var req={ date:date, o:o }; if(pick.data){ req.data=pick.data; req.type=pick.type; req.name=pick.name; } else req.src=pick.src;
+  call('apiSetCellBg',req).then(function(g){
+    if(bgOf(date)!==tmp) return;                 // 그사이 다른 걸 골랐으면 그대로
+    if(pick.preview) g.preview=pick.preview;     // 방금 고른 사진은 다시 받지 않고 바로
+    g.o=tmp.o; setBgLocal(date,g); keepCache(); toast('칸을 꾸몄어요 🖼');
+    if(Math.abs(g.o-o)>.01) saveBgLevel(g);
+  }).catch(function(err){ if(bgOf(date)===tmp) setBgLocal(date,before||null); toast(friendly(err)); });
+}
+var bgTimer=null;
+function saveBgLevel(g){
+  if(String(g.id).indexOf('tmp')===0) return;    // 올리는 중이면 끝난 뒤 함께 저장돼요
+  clearTimeout(bgTimer);
+  bgTimer=setTimeout(function(){ call('apiSetCellBg',{ id:g.id, o:g.o, y:g.y }).then(keepCache).catch(function(err){ toast(friendly(err)); }); },500);
+}
+/* 갤러리 사진: 긴 쪽 1200px 로 줄여서 (사진은 JPEG, 투명 그림은 PNG) */
+function prepPhoto(file){
+  return new Promise(function(res,rej){
+    if(!/^image\//.test(file.type||'image/')) return rej(new Error('사진(이미지) 파일만 쓸 수 있어요'));
+    var url=URL.createObjectURL(file), img=new Image();
+    img.onload=function(){
+      var max=1200, w=img.naturalWidth, h=img.naturalHeight, k=Math.min(1,max/Math.max(w,h));
+      var c=document.createElement('canvas'); c.width=Math.max(1,Math.round(w*k)); c.height=Math.max(1,Math.round(h*k));
+      var png=/png|gif|webp/.test(file.type), x=c.getContext('2d');
+      if(!png){ x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height); }
+      x.drawImage(img,0,0,c.width,c.height); URL.revokeObjectURL(url);
+      var type=png?'image/png':'image/jpeg', data=c.toDataURL(type,.85);
+      res({ name:file.name||'photo', type:type, data:data.split(',')[1], preview:data });
+    };
+    img.onerror=function(){ URL.revokeObjectURL(url); rej(new Error('사진을 읽지 못했어요')); };
+    img.src=url;
+  });
+}
 function prepImage(file){
   return new Promise(function(res,rej){
     if(!/^image\//.test(file.type)) return rej(new Error('이미지 파일만 올릴 수 있어요'));
@@ -1062,6 +1176,7 @@ showTheme();
 /* ---------- events ---------- */
 $('grid').addEventListener('click',function(e){
   var c=e.target.closest('.cell'); if(!c) return;
+  if(e.target.closest('.bg-btn')){ openBgSheet(c.dataset.date); return; }
   if(state.deco&&!e.target.closest('.pager')){
     if(e.target.closest('.stk-p')) return;
     if(state.pick){ placeSticker(state.pick,c.dataset.date,posIn(c,e.clientX,e.clientY)); }
@@ -1075,6 +1190,7 @@ $('grid').addEventListener('click',function(e){
 });
 $('overlay').addEventListener('click',function(e){ if(e.target===this) closeBook(); });
 document.addEventListener('keydown',function(e){
+  if(e.key==='Escape'&&!$('bgSheet').hidden){ closeBgSheet(); return; }
   if(e.key==='Escape'){ var sp=$('sharePanel'); if(sp&&!sp.hidden){ sp.hidden=true; return; } if(!$('overlay').hidden) closeBook(); else if(state.sel) select(null); else if(state.deco) setDeco(false); return; }
   if(state.deco&&state.sel&&(e.key==='Delete'||e.key==='Backspace')&&!/INPUT|TEXTAREA/.test(e.target.tagName)){ e.preventDefault(); removeSticker(state.sel); }
 });

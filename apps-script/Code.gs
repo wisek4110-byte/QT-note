@@ -40,7 +40,7 @@ function doPost(e) {
     var fns = {
       apiRange: apiRange, apiNote: apiNote, apiSave: apiSave, apiCreateInNotion: apiCreateInNotion,
       apiUploadSticker: apiUploadSticker, apiPlaceSticker: apiPlaceSticker,
-      apiUpdateSticker: apiUpdateSticker, apiRemoveSticker: apiRemoveSticker, apiSetHidden: apiSetHidden, apiSetPrefs: apiSetPrefs,
+      apiUpdateSticker: apiUpdateSticker, apiRemoveSticker: apiRemoveSticker, apiSetHidden: apiSetHidden, apiSetPrefs: apiSetPrefs, apiSetCellBg: apiSetCellBg,
       apiEditNote: apiEditNote
     };
     if (!Object.prototype.hasOwnProperty.call(fns, req.fn)) throw new Error('unknown function');
@@ -159,21 +159,78 @@ function apiUploadSticker(key, f) {
   f = f || {};
   var c = conf_();
   if (!c.stickerDs) throw new Error('STICKER_DS 가 없어요.');
+  var up = uploadImage_(f, 'sticker');
+  var props = {};
+  props[STICKER.title] = { title: rt_(up.name) };
+  props[STICKER.kind] = { select: { name: '보관함' } };
+  props[STICKER.image] = up.files;
+  var page = notion_('post', '/pages', { parent: { type: 'data_source_id', data_source_id: c.stickerDs }, properties: props });
+  return libItem_(page);
+}
+
+/** 그림 파일을 노션에 올리고 files 속성 값으로 돌려줘요 */
+function uploadImage_(f, fallbackName) {
   var types = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
   var type = types[f.type] ? f.type : 'image/png';
   var bytes = Utilities.base64Decode(String(f.data || '').replace(/^data:[^,]*,/, ''));
   if (!bytes.length) throw new Error('이미지가 비어 있어요.');
   if (bytes.length > 4.5 * 1024 * 1024) throw new Error('이미지가 너무 커요 (4MB 이하).');
-  var name = String(f.name || 'sticker').replace(/\.[a-z0-9]+$/i, '').replace(/[^\w가-힣 .-]/g, '').trim().slice(0, 40) || 'sticker';
+  var name = String(f.name || fallbackName).replace(/\.[a-z0-9]+$/i, '').replace(/[^\w가-힣 .-]/g, '').trim().slice(0, 40) || fallbackName;
   var filename = name + '.' + types[type];
   var fu = notion_('post', '/file_uploads', { mode: 'single_part', filename: filename, content_type: type });
   notionSend_(fu.upload_url || ('https://api.notion.com/v1/file_uploads/' + fu.id + '/send'), Utilities.newBlob(bytes, type, filename));
+  return { name: name, files: { files: [{ type: 'file_upload', file_upload: { id: fu.id }, name: filename }] } };
+}
+
+/**
+ * 날짜 칸 꾸미기: 칸 배경 그림 (메모·스티커 뒤에 깔려요) → QT 스티커 DB의 '배경'
+ *   { date, src: 올린 이미지 id }  보관함 그림으로
+ *   { date, data, type, name }    갤러리 사진으로 (이 칸에만 쓰여요)
+ *   { id, o, y }                  진하기·위치만 바꾸기
+ * 한 날짜에 배경은 하나라서, 새로 깔면 전에 있던 건 노션 휴지통으로 가요.
+ */
+function apiSetCellBg(key, b) {
+  checkKey_(key);
+  b = b || {};
+  var c = conf_();
+  if (!c.stickerDs) throw new Error('STICKER_DS 가 없어요.');
   var props = {};
-  props[STICKER.title] = { title: rt_(name) };
-  props[STICKER.kind] = { select: { name: '보관함' } };
-  props[STICKER.image] = { files: [{ type: 'file_upload', file_upload: { id: fu.id }, name: filename }] };
+  props[STICKER.place] = { rich_text: rt_(JSON.stringify(bgPlace_(b))) };
+  if (b.id && !b.date) {
+    return bgItem_(notion_('patch', '/pages/' + cleanId_(b.id), { properties: props }));
+  }
+  if (!isYmd_(b.date)) throw new Error('날짜가 없어요.');
+  props[STICKER.kind] = { select: { name: '배경' } };
+  props[STICKER.date] = { date: { start: b.date } };
+  if (b.data) {
+    var up = uploadImage_(b, 'photo');
+    props[STICKER.title] = { title: rt_('배경 ' + b.date) };
+    props[STICKER.image] = up.files;
+    props[STICKER.src] = { rich_text: rt_('photo') };
+  } else if (b.src) {
+    props[STICKER.title] = { title: rt_('배경 ' + b.date) };
+    props[STICKER.src] = { rich_text: rt_(String(b.src).slice(0, 200)) };
+  } else {
+    throw new Error('배경으로 쓸 그림이 없어요.');
+  }
   var page = notion_('post', '/pages', { parent: { type: 'data_source_id', data_source_id: c.stickerDs }, properties: props });
-  return libItem_(page);
+  queryAll_(c.stickerDs, { and: [{ property: STICKER.kind, select: { equals: '배경' } }, { property: STICKER.date, date: { equals: b.date } }] }, null)
+    .forEach(function (old) { if (old.id !== page.id) notion_('patch', '/pages/' + old.id, { in_trash: true }); });
+  return bgItem_(page);
+}
+function bgPlace_(b) {
+  var n = function (v, lo, hi, d) { v = Number(v); return isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v * 100) / 100)) : d; };
+  return { o: n(b.o, 0.15, 1, 0.6), y: n(b.y, 0, 100, 50) };
+}
+function bgItem_(page) {
+  var pl = {};
+  try { pl = JSON.parse(plain_(page.properties[STICKER.place]) || '{}'); } catch (e) {}
+  var o = bgPlace_(pl), f = ((page.properties[STICKER.image] || {}).files || [])[0];
+  o.id = page.id;
+  o.date = dateOf_(page.properties[STICKER.date]);
+  o.src = plain_(page.properties[STICKER.src]);
+  o.url = f ? (f.file && f.file.url) || (f.external && f.external.url) || '' : '';
+  return o;
 }
 
 /** 달력에 스티커 붙이기 → QT 스티커 DB의 '붙임' */
@@ -297,7 +354,7 @@ function loadRange_(start, end) {
   var c = conf_();
   var notes = queryAll_(c.noteDs, dateFilter_(NOTE.date, start, end), NOTE.date).map(noteSummary_)
     .filter(function (n) { return n.date; });
-  var passages = [], stickers = [], library = [], warn = [];
+  var passages = [], stickers = [], library = [], bgs = [], warn = [];
   try {
     passages = queryAll_(c.passageDs, dateFilter_(PASSAGE.date, start, end), PASSAGE.date).map(function (p) {
       return { id: p.id, title: plain_(p.properties[PASSAGE.title]), date: dateOf_(p.properties[PASSAGE.date]) };
@@ -309,13 +366,15 @@ function loadRange_(start, end) {
     try {
       library = queryAll_(c.stickerDs, { property: STICKER.kind, select: { equals: '보관함' } }, null)
         .map(libItem_).filter(function (x) { return x.url; });
-      stickers = queryAll_(c.stickerDs, { and: [{ property: STICKER.kind, select: { equals: '붙임' } }].concat(dateFilter_(STICKER.date, start, end).and) }, null)
-        .map(placeItem_).filter(function (x) { return x.date && x.src; });
+      var onCal = queryAll_(c.stickerDs, { and: [{ or: [{ property: STICKER.kind, select: { equals: '붙임' } }, { property: STICKER.kind, select: { equals: '배경' } }] }].concat(dateFilter_(STICKER.date, start, end).and) }, null);
+      var kindOf = function (p) { var k = p.properties[STICKER.kind]; return k && k.select ? k.select.name : ''; };
+      stickers = onCal.filter(function (p) { return kindOf(p) === '붙임'; }).map(placeItem_).filter(function (x) { return x.date && x.src; });
+      bgs = onCal.filter(function (p) { return kindOf(p) === '배경'; }).map(bgItem_).filter(function (x) { return x.date && (x.url || x.src); });
     } catch (err) {
       warn.push('QT 스티커를 읽지 못했어요. — ' + err.message);
     }
   }
-  return { notes: notes, passages: passages, stickers: stickers, library: library, hidden: hiddenList_(), prefs: prefs_(), sections: templateSections_(), warn: warn.join(' / ') };
+  return { notes: notes, passages: passages, stickers: stickers, bgs: bgs, library: library, hidden: hiddenList_(), prefs: prefs_(), sections: templateSections_(), warn: warn.join(' / ') };
 }
 
 function noteSummary_(page) {
