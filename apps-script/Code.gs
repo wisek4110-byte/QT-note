@@ -40,7 +40,7 @@ function doPost(e) {
     var fns = {
       apiRange: apiRange, apiNote: apiNote, apiSave: apiSave, apiCreateInNotion: apiCreateInNotion,
       apiUploadSticker: apiUploadSticker, apiPlaceSticker: apiPlaceSticker,
-      apiUpdateSticker: apiUpdateSticker, apiRemoveSticker: apiRemoveSticker, apiSetHidden: apiSetHidden, apiSetPrefs: apiSetPrefs, apiSetCellBg: apiSetCellBg,
+      apiUpdateSticker: apiUpdateSticker, apiRemoveSticker: apiRemoveSticker, apiSetHidden: apiSetHidden, apiSetPrefs: apiSetPrefs, apiSetCellBg: apiSetCellBg, apiPurgeSticker: apiPurgeSticker,
       apiEditNote: apiEditNote
     };
     if (!Object.prototype.hasOwnProperty.call(fns, req.fn)) throw new Error('unknown function');
@@ -267,6 +267,36 @@ function apiRemoveSticker(key, id) {
   checkKey_(key);
   notion_('patch', '/pages/' + cleanId_(id), { in_trash: true });
   return { id: id };
+}
+
+/**
+ * 올린 스티커 완전 삭제: 보관함 그림 + 그 그림으로 달력에 붙인 스티커 + 그 그림으로 꾸민 칸 배경을
+ * 모두 노션 휴지통으로 보내고, 숨긴 목록에서도 빼요. (노션 API로는 휴지통까지만 보낼 수 있고,
+ * 노션이 휴지통을 30일 뒤 자동으로 비워요. 바로 비우려면 노션 휴지통에서 '영구 삭제')
+ */
+function apiPurgeSticker(key, src) {
+  checkKey_(key);
+  src = String(src || '');
+  if (!src || src.indexOf('builtin:') === 0) throw new Error('기본 스티커는 지울 수 없어요.');
+  var c = conf_();
+  if (!c.stickerDs) throw new Error('STICKER_DS 가 없어요.');
+  var lib = null;
+  try { lib = notion_('get', '/pages/' + cleanId_(src)); } catch (err) { lib = null; }
+  var norm = function (x) { return String(x || '').replace(/-/g, ''); };
+  var pds = lib && lib.parent && lib.parent.data_source_id;
+  if (pds && norm(pds) !== norm(c.stickerDs)) throw new Error('QT 스티커 보관함의 그림이 아니에요.');
+  var uses = queryAll_(c.stickerDs, { property: STICKER.src, rich_text: { equals: src } }, null);
+  uses.forEach(function (p) { notion_('patch', '/pages/' + p.id, { in_trash: true }); });
+  if (lib && !lib.in_trash) notion_('patch', '/pages/' + lib.id, { in_trash: true });
+  var lock = LockService.getScriptLock();
+  lock.waitLock(5000);
+  try {
+    var list = hiddenList_().filter(function (h) { return h !== src; });
+    PropertiesService.getScriptProperties().setProperty('HIDDEN_STICKERS', JSON.stringify(list));
+  } finally {
+    lock.releaseLock();
+  }
+  return { id: src, removed: uses.length };
 }
 
 /** 스티커 목록에서 빼기 / 다시 꺼내기 (기본 스티커·올린 스티커 모두). 이미 붙인 스티커는 그대로예요. */

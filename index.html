@@ -204,7 +204,18 @@ body.deco .toast{bottom:150px}
 .stk.pick{border-color:var(--olive);box-shadow:0 0 0 2px rgba(110,115,80,.28)}
 .stk.up{opacity:.45;cursor:progress}
 .stk .badge{position:absolute;right:-7px;top:-7px;width:22px;height:22px;border-radius:50%;border:1px solid var(--line);background:var(--surface);font:600 13px/20px var(--sans);color:#A05A48;text-align:center;pointer-events:none}
-.stk.off{opacity:.38;border-style:dashed;border-color:#CFC9BA}
+.stk.off{border-style:dashed;border-color:#CFC9BA}
+.stk.off img{opacity:.38}
+.stk .purge{position:absolute;right:-7px;bottom:-7px;width:24px;height:24px;border-radius:50%;border:1px solid #E2C4BA;background:var(--surface);font-size:12px;line-height:22px;text-align:center;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.stk .purge:hover{background:#F6E4DE;border-color:#A05A48}
+.confirm-card{max-width:360px;text-align:left}
+.confirm-card .share-head b{font:600 26px/1 var(--script)}
+.confirm-body{display:flex;gap:12px;align-items:flex-start}
+.confirm-body img{flex:none;width:56px;height:56px;object-fit:contain;border:1px solid var(--hair);border-radius:10px;background:var(--surface);padding:4px}
+.confirm-body p{margin:0;font:400 13.5px/1.6 var(--sans);color:var(--ink)}
+.confirm-body small{display:block;margin-top:6px;font:300 12px/1.5 var(--sans);color:var(--soft)}
+.btn.danger{background:#A05A48;border-color:#A05A48;color:#fff}
+.btn.danger:hover{background:#8E4D3C}
 .stk.off .badge{color:var(--olive)}
 .tray-list.manage .stk{cursor:pointer;animation:wiggle .32s ease-in-out infinite alternate}
 .tray-list.manage .stk.off,.tray-list.manage .stk.fixed{animation:none}
@@ -373,6 +384,7 @@ body.deco .toast{bottom:150px}
   <div class="book" id="book" role="dialog" aria-modal="true"></div>
 </div>
 <div class="share bg-sheet" id="bgSheet" hidden></div>
+<div class="share bg-sheet" id="confirmBox" hidden></div>
 <div class="toast" id="toast"></div>
 <div class="tray" id="tray" hidden>
   <div class="tray-head">
@@ -882,13 +894,50 @@ function renderTray(){
   $('manageBtn').textContent=man?'✓ 정리 끝':'✎ 정리';
   $('manageBtn').classList.toggle('primary',man);
   var mine=state.lib.length;
-  $('trayHint').textContent=man?(mine?'내가 올린 스티커의 × 를 누르면 목록에서 빠져요 · 흐린 스티커는 누르면 다시 나와요 · 이미 붙인 스티커는 그대로예요':'아직 올린 스티커가 없어요. 기본 스티커는 항상 남아 있어요'):'끌어다 날짜 칸에 붙이세요 · 휴대폰은 스티커를 고르고 칸을 톡';
+  $('trayHint').textContent=man?(mine?'내가 올린 스티커의 × 를 누르면 목록에서 빠져요 · 흐린 스티커는 누르면 다시 나오고, 🗑 는 완전 삭제예요':'아직 올린 스티커가 없어요. 기본 스티커는 항상 남아 있어요'):'끌어다 날짜 칸에 붙이세요 · 휴대폰은 스티커를 고르고 칸을 톡';
   markUploading();
 }
 function trayItem(it,isHidden){
   var editable=state.manage&&it.src.indexOf('builtin:')!==0;
   return '<button class="stk'+(isHidden?' off':'')+(state.manage&&!editable?' fixed':'')+(state.pick===it.src?' pick':'')+'" data-src="'+esc(it.src)+'" title="'+(editable?(isHidden?'다시 꺼내기':'목록에서 빼기'):'')+'">'+
-    '<img src="'+esc(it.url)+'" alt="" draggable="false" onerror="this.style.visibility=\'hidden\'">'+(editable?'<span class="badge">'+(isHidden?'↺':'×')+'</span>':'')+'</button>';
+    '<img src="'+esc(it.url)+'" alt="" draggable="false" onerror="this.style.visibility=\'hidden\'">'+(editable?'<span class="badge">'+(isHidden?'↺':'×')+'</span>':'')+
+    (editable&&isHidden?'<span class="purge" data-purge="1" title="완전 삭제">🗑</span>':'')+'</button>';
+}
+/* 한 번 더 묻기 (노션 안에서도 되도록 브라우저 confirm 대신 직접 만든 창) */
+function confirmBox(o){
+  return new Promise(function(res){
+    var box=$('confirmBox');
+    box.innerHTML='<div class="share-card confirm-card" role="alertdialog" aria-label="'+esc(o.title)+'">'+
+      '<div class="share-head"><b>'+esc(o.title)+'</b></div>'+
+      '<div class="confirm-body">'+(o.img?'<img src="'+esc(o.img)+'" alt="" onerror="this.remove()">':'')+'<p>'+esc(o.text)+(o.note?'<small>'+esc(o.note)+'</small>':'')+'</p></div>'+
+      '<div class="share-btns"><button class="btn" type="button" data-a="no">취소</button><button class="btn danger" type="button" data-a="yes">'+esc(o.ok)+'</button></div></div>';
+    box.hidden=false;
+    var done=function(v){ box.hidden=true; box.onclick=null; document.removeEventListener('keydown',key,true); res(v); };
+    var key=function(e){ if(e.key==='Escape'){ e.stopPropagation(); done(false); } };
+    document.addEventListener('keydown',key,true);
+    box.onclick=function(e){ if(e.target===box) return done(false); var b=e.target.closest('button[data-a]'); if(b) done(b.dataset.a==='yes'); };
+    box.querySelector('[data-a="no"]').focus();
+  });
+}
+function purgeSticker(src){
+  var l=state.lib.filter(function(x){ return x.id===src; })[0];
+  confirmBox({ title:'완전 삭제', img:l&&l.url, ok:'완전 삭제',
+    text:'이 스티커를 완전히 지울까요? 달력에 붙여 둔 이 스티커와, 이 그림으로 꾸민 칸 배경도 모두 함께 지워져요.',
+    note:'위젯에서는 되돌릴 수 없어요. 노션 휴지통에 30일 동안 있다가 노션이 자동으로 지워요.' }).then(function(yes){
+    if(!yes) return;
+    state.lib=state.lib.filter(function(x){ return x.id!==src; });
+    state.hidden=(state.hidden||[]).filter(function(h){ return h!==src; });
+    if(state.pick===src) state.pick=null;
+    Object.keys(state.cache).forEach(function(k){
+      var b=state.cache[k];
+      Object.keys(b.stickers||{}).forEach(function(d){ b.stickers[d]=b.stickers[d].filter(function(x){ return x.src!==src; }); });
+      Object.keys(b.bgs||{}).forEach(function(d){ if(b.bgs[d]&&b.bgs[d].src===src) delete b.bgs[d]; });
+    });
+    renderTray(); render(range()); toast('지우는 중…');
+    call('apiPurgeSticker',src).then(function(r){
+      keepCache(); toast('완전히 지웠어요'+(r&&r.removed?' (붙인 것 '+r.removed+'개 포함)':''));
+    }).catch(function(err){ toast(friendly(err)); load(true); });
+  });
 }
 function toggleHidden(src){
   var hid=state.hidden=(state.hidden||[]).slice(), i=hid.indexOf(src), hide=i<0;
@@ -950,6 +999,7 @@ $('trayList').addEventListener('pointerdown',function(e){
 $('trayList').addEventListener('click',function(e){
   if(!state.manage) return;
   var it=e.target.closest('.stk'); if(!it||it.classList.contains('up')||it.dataset.src.indexOf('builtin:')===0) return;
+  if(e.target.closest('.purge')){ purgeSticker(it.dataset.src); return; }
   toggleHidden(it.dataset.src);
 });
 $('grid').addEventListener('pointerdown',function(e){

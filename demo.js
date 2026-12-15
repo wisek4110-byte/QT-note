@@ -34,6 +34,12 @@ window.QT_DEMO = (function () {
       bgs.push(item); return wait(Object.assign({}, item), 400);
     },
     apiSetPrefs: function (p) { prefs = Object.assign({}, prefs, p); return wait(prefs, 200); },
+    apiPurgeSticker: function (src) {
+      var n = placed.filter(function (x) { return x.src === src; }).length + bgs.filter(function (x) { return x.src === src; }).length;
+      placed = placed.filter(function (x) { return x.src !== src; }); bgs = bgs.filter(function (x) { return x.src !== src; });
+      library = library.filter(function (l) { return l.id !== src; }); hidden = hidden.filter(function (h) { return h !== src; });
+      return wait({ id: src, removed: n });
+    },
     apiSetHidden: function (src, hide) { hidden = hidden.filter(function (h) { return h !== src; }); if (hide) hidden.push(src); return wait(hidden.slice(), 200); },
     apiUploadSticker: function (f) { var item = { id: 'lib' + (++seq), name: f.name, url: 'data:' + f.type + ';base64,' + f.data }; library.push(item); return wait(item, 500); },
     apiPlaceSticker: function (x) { var it = Object.assign({ id: 'st' + (++seq) }, x); placed.push(it); return wait(it); },
